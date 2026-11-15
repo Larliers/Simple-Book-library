@@ -44,6 +44,8 @@ class FakeNode {
   setAttribute(name, value) { this.attributes[name] = String(value); }
   addEventListener(name, callback) { this.listeners[name] = callback; }
   removeEventListener(name) { delete this.listeners[name]; }
+  append(...children) { children.forEach((child) => this.appendChild(child)); }
+  focus() { this.focused = true; }
   dispatch(name, event = {}) {
     if (this.listeners[name]) this.listeners[name](Object.assign({ preventDefault() {} }, event));
   }
@@ -71,6 +73,10 @@ const nodes = {
   toastStack: new FakeNode(),
   settingsBtn: new FakeNode("button"),
   detailPanel: new FakeNode(),
+  pageTitle: new FakeNode(),
+  pageSubtitle: new FakeNode(),
+  pageHeadTools: new FakeNode(),
+  viewModeToggle: new FakeNode(),
 };
 
 const document = {
@@ -275,6 +281,142 @@ catalogCallbacks[catalogCallbacks.length - 1][1](JSON.stringify(scrollCatalog));
 State.tagCatalogScrollTop = 250;
 invalidateTagManager(false);
 assert.strictEqual(State.tagCatalogScrollTop, 0, "catalog invalidation resets the directory position");
+
+assert.strictEqual(SETTINGS_SECTIONS[SETTINGS_SECTIONS.length - 1][0], "ignored_tags");
+
+const menu = document.getElementById("contextMenu");
+clear(menu);
+const menuTrigger = document.createElement("button");
+menuTrigger.dataset.tagName = "LOL";
+openTagHighlightMenu({ preventDefault() {}, clientX: 24, clientY: 40 }, "LOL", menuTrigger);
+const menuLabels = [];
+const collectMenuLabels = (node) => {
+  if (!node || !Array.isArray(node.children)) return;
+  if (node.tagName === "BUTTON" && node.textContent) menuLabels.push(node.textContent);
+  node.children.forEach(collectMenuLabels);
+};
+collectMenuLabels(menu);
+assert.ok(menuLabels.includes("Ignore this tag"), "tag menu includes ignore");
+assert.ok(menuLabels.indexOf("Remove highlight") < menuLabels.indexOf("Ignore this tag"));
+
+State.tagDetail = null;
+State.tagLoading = false;
+State.currentPage = TAG_MANAGER_PAGE;
+State.tagCatalog = {
+  mode: "tag_index", order: "asc", tagCount: 2,
+  groups: [{ letter: "L", tagCount: 2, items: [
+    { name: "LOL", resourceCount: 1 },
+    { name: "lol", resourceCount: 1 },
+  ] }],
+};
+State.settings = Object.assign({}, State.settings, { ignoredTags: [] });
+catalogArea.scrollTop = 480;
+const ignoredCalls = [];
+State.bridge.updateIgnoredTags = (payload, callback) => {
+  ignoredCalls.push(payload);
+  callback(JSON.stringify({ ok: false, error: "save_failed" }));
+};
+const ignoreButton = [];
+const findIgnore = (node) => {
+  if (!node || !Array.isArray(node.children)) return;
+  if (node.textContent === "Ignore this tag") ignoreButton.push(node);
+  node.children.forEach(findIgnore);
+};
+findIgnore(menu);
+assert.strictEqual(ignoreButton.length, 1);
+const catalogBeforeFailure = State.tagCatalog;
+ignoreButton[0].dispatch("click");
+assert.strictEqual(JSON.parse(ignoredCalls[0]).action, "ignore");
+assert.strictEqual(JSON.parse(ignoredCalls[0]).tag, "LOL");
+assert.strictEqual(State.tagCatalog, catalogBeforeFailure, "failed ignore keeps the directory");
+assert.strictEqual(State.pendingIgnoredTagFocus, "");
+
+State.bridge.updateIgnoredTags = (payload, callback) => {
+  ignoredCalls.push(payload);
+  callback(JSON.stringify({ ok: true, error: "", tags: ["LOL"] }));
+};
+openTagHighlightMenu({ preventDefault() {}, clientX: 24, clientY: 40 }, "LOL", menuTrigger);
+const ignoreAgain = [];
+const findIgnoreAgain = (node) => {
+  if (!node || !Array.isArray(node.children)) return;
+  if (node.textContent === "Ignore this tag") ignoreAgain.push(node);
+  node.children.forEach(findIgnoreAgain);
+};
+findIgnoreAgain(menu);
+const catalogRequestsBefore = catalogCallbacks.length;
+ignoreAgain[0].dispatch("click");
+assert.strictEqual(State.tagCatalog, null, "successful ignore drops the cached directory");
+assert.strictEqual(State.tagCatalogScrollTop, 480, "ignore keeps the directory scroll");
+assert.strictEqual(State.tagCatalogFocusName, "lol");
+assert.strictEqual(State.tagDetail, null);
+assert.strictEqual(catalogCallbacks.length, catalogRequestsBefore + 1);
+catalogCallbacks[catalogCallbacks.length - 1][1](JSON.stringify({
+  mode: "tag_index", order: "asc", tagCount: 1,
+  groups: [{ letter: "L", tagCount: 1, items: [{ name: "lol", resourceCount: 1 }] }],
+}));
+assert.strictEqual(State.tagCatalog.tagCount, 1);
+assert.strictEqual(State.tagCatalogScrollTop, 480);
+clear(catalogArea);
+renderTagCatalog(catalogArea, State.tagCatalog);
+const focusedNames = [];
+const collectFocused = (node) => {
+  if (!node || !Array.isArray(node.children)) return;
+  if (node.focused) focusedNames.push(node.dataset.tagName);
+  node.children.forEach(collectFocused);
+};
+collectFocused(catalogArea);
+assert.deepStrictEqual(focusedNames, ["lol"]);
+assert.strictEqual(catalogArea.scrollTop, 480);
+assert.strictEqual(State.tagCatalogFocusName, "");
+
+const openDetail = { mode: "tag_detail", tag: "白色", items: [{ id: "b1", sourcePage: "library" }] };
+State.tagDetail = openDetail;
+State.tagCatalog = {
+  mode: "tag_index", order: "asc", tagCount: 1,
+  groups: [{ letter: "B", tagCount: 1, items: [{ name: "白色", resourceCount: 1 }] }],
+};
+State.tagLoading = false;
+const requestsBeforeDetail = catalogCallbacks.length;
+handleSettingsChanged(JSON.stringify(Object.assign({}, State.settings, { ignoredTags: ["LOL", "白色"] })));
+assert.strictEqual(State.tagDetail, openDetail, "ignoring tags does not replace an open detail");
+assert.strictEqual(State.tagCatalog, null);
+assert.strictEqual(catalogCallbacks.length, requestsBeforeDetail, "an open detail does not reload the directory");
+
+const settingsPanel = document.createElement("div");
+State.settings.ignoredTags = ["白色", "LOL"];
+renderSettingsIgnoredTags(settingsPanel);
+const restored = [];
+const rowNames = [];
+const collectRows = (node) => {
+  if (!node || !Array.isArray(node.children)) return;
+  if (node.classList && node.classList.contains("ignored-tag-name")) rowNames.push(node.textContent);
+  if (node.textContent === "Stop ignoring") {
+    node.dispatch = node.dispatch.bind(node);
+    restored.push(node);
+  }
+  node.children.forEach(collectRows);
+};
+collectRows(settingsPanel);
+assert.deepStrictEqual(rowNames, ["白色", "LOL"]);
+State.currentPage = "settings";
+State._settingsSection = "ignored_tags";
+State.tagDetail = openDetail;
+State.tagCatalog = { mode: "tag_index", tagCount: 1, groups: [] };
+State.bridge.updateIgnoredTags = (payload, callback) => {
+  callback(JSON.stringify({ ok: true, error: "", tags: ["LOL"] }));
+};
+restored[0].dispatch("click");
+assert.deepStrictEqual(State.settings.ignoredTags, ["LOL"]);
+assert.strictEqual(State.tagDetail, openDetail, "restore keeps the open detail");
+assert.strictEqual(State.tagCatalog, null);
+const restoredNames = [];
+const collectRestored = (node) => {
+  if (!node || !Array.isArray(node.children)) return;
+  if (node.classList && node.classList.contains("ignored-tag-name")) restoredNames.push(node.textContent);
+  node.children.forEach(collectRestored);
+};
+collectRestored(document.getElementById("contentArea"));
+assert.deepStrictEqual(restoredNames, ["LOL"]);
 `;
 
 vm.runInContext(fs.readFileSync(appPath, "utf8") + "\n" + assertions, context, { filename: appPath });

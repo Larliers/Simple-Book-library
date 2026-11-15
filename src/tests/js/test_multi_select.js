@@ -81,6 +81,64 @@ assert.deepStrictEqual(
   ["book-1", "book-2", "book-3", "book-4", "book-5"]
 );
 
+function selectionKeyEvent(code, extra) {
+  return Object.assign({
+    code, key: code === "KeyD" ? "d" : "a",
+    ctrlKey: true, altKey: false, shiftKey: false, metaKey: false,
+    repeat: false, target: null,
+    preventDefault() { this.defaultPrevented = true; },
+    stopPropagation() {},
+    defaultPrevented: false,
+  }, extra || {});
+}
+
+let detailRenders = 0;
+renderResourceSelectionDetail = () => { detailRenders += 1; };
+State.currentPage = "library";
+State.selected.library = "book-1";
+State.tagSelection = { sourcePage: "library", id: "book-1" };
+const ctrlD = selectionKeyEvent("KeyD");
+assert.strictEqual(handleShortcutKeydown(ctrlD), true);
+assert.strictEqual(ctrlD.defaultPrevented, true);
+assert.deepStrictEqual(selectedResourceRefs(), []);
+assert.strictEqual(State.resourceSelection.order.length, 5, "Ctrl+D must keep the ordered scope");
+assert.strictEqual(State.resourceSelection.anchorKey, "");
+assert.strictEqual(State.resourceSelection.focusKey, "");
+assert.strictEqual(State.selected.library, undefined);
+assert.strictEqual(State.tagSelection, null);
+assert.strictEqual(detailRenders, 1, "Ctrl+D must refresh the detail pane");
+
+const ctrlDEmpty = selectionKeyEvent("KeyD");
+assert.strictEqual(handleShortcutKeydown(ctrlDEmpty), true, "Ctrl+D still consumes the key when nothing is selected");
+assert.strictEqual(ctrlDEmpty.defaultPrevented, true);
+assert.strictEqual(detailRenders, 1, "an empty selection must not redraw the detail pane");
+
+const ctrlAAgain = selectionKeyEvent("KeyA");
+assert.strictEqual(handleShortcutKeydown(ctrlAAgain), true);
+assert.deepStrictEqual(
+  selectedResourceRefs().map((item) => item.id),
+  ["book-1", "book-2", "book-3", "book-4", "book-5"]
+);
+
+clearResourceSelection();
+updateResourceSelection(refs[0], {});
+State.selected.library = "book-1";
+const detailBeforeSingle = detailRenders;
+const singleCtrlD = selectionKeyEvent("KeyD");
+assert.strictEqual(handleShortcutKeydown(singleCtrlD), true);
+assert.deepStrictEqual(selectedResourceRefs(), []);
+assert.strictEqual(State.selected.library, undefined);
+assert.strictEqual(detailRenders, detailBeforeSingle + 1, "clearing a single selection must return to the empty detail");
+
+updateResourceSelection(refs[1], {});
+const shifted = selectionKeyEvent("KeyD", { shiftKey: true });
+const alted = selectionKeyEvent("KeyD", { altKey: true });
+assert.strictEqual(handleShortcutKeydown(shifted), false);
+assert.strictEqual(shifted.defaultPrevented, false);
+assert.strictEqual(handleShortcutKeydown(alted), false);
+assert.strictEqual(alted.defaultPrevented, false);
+assert.deepStrictEqual(selectedResourceRefs().map((item) => item.id), ["book-2"]);
+
 State.currentPage = TAG_MANAGER_PAGE;
 State.tagDetail = { mode: "tag_detail", tag: "Hidden", items: refs };
 State.tagCatalog = { mode: "tag_index", items: [] };
@@ -95,6 +153,13 @@ assert.strictEqual(handleShortcutKeydown({
 }), false, "Ctrl+A must not reselect resources after leaving a tag detail");
 assert.strictEqual(hiddenCtrlADefaultPrevented, false);
 assert.strictEqual(State.resourceSelection.order.length, 0);
+let hiddenCtrlDDefaultPrevented = false;
+assert.strictEqual(handleShortcutKeydown({
+  code: "KeyD", key: "d", ctrlKey: true, altKey: false, shiftKey: false, metaKey: false,
+  repeat: false, target: null,
+  preventDefault() { hiddenCtrlDDefaultPrevented = true; }, stopPropagation() {},
+}), false, "Ctrl+D must not clear a hidden selection after leaving a tag detail");
+assert.strictEqual(hiddenCtrlDDefaultPrevented, false);
 
 configureResourceSelection("library", { mode: "grid_or_list", sort: "title_asc" }, refs);
 selectAllResourcesInScope();

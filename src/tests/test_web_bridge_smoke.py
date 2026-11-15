@@ -190,6 +190,27 @@ class WebBridgeSmokeTests(unittest.TestCase):
         self.assertEqual(failed, {"ok": False, "error": "save_failed"})
         self.assertEqual(len(pushed), 1)
 
+    def test_ignored_tags_bridge_saves_and_reports_failure(self) -> None:
+        bridge = self._make_bridge()
+        self.assertEqual(json.loads(bridge.getBootstrap())["settings"]["ignoredTags"], [])
+        pushed: list[dict[str, object]] = []
+        bridge.settingsChanged.connect(lambda raw: pushed.append(json.loads(raw)))
+        saved = json.loads(bridge.updateIgnoredTags(json.dumps({
+            "action": "ignore", "tag": " LOL ",
+        })))
+        self.assertTrue(saved["ok"])
+        self.assertEqual(saved["tags"], ["LOL"])
+        self.assertEqual(pushed[-1]["ignoredTags"], ["LOL"])
+        rejected = json.loads(bridge.updateIgnoredTags("not json"))
+        self.assertEqual(rejected["error"], "invalid_action")
+        self.assertEqual(len(pushed), 1)
+        with patch.object(bridge._repo, "update_ignored_tags", side_effect=sqlite3.OperationalError("locked")):
+            failed = json.loads(bridge.updateIgnoredTags(json.dumps({
+                "action": "restore", "tag": "LOL",
+            })))
+        self.assertEqual(failed, {"ok": False, "error": "save_failed"})
+        self.assertEqual(json.loads(bridge.getBootstrap())["settings"]["ignoredTags"], ["LOL"])
+
     def test_comic_tags_use_page_aware_bridge_and_invalidate_catalog(self) -> None:
         bridge = self._make_bridge()
         bridge._repo.upsert_comic(
@@ -1313,6 +1334,65 @@ class WebBridgeSmokeTests(unittest.TestCase):
         self.assertTrue(saved["ok"])
         self.assertEqual(saved["collectionPage"], PAGE_COLLECTIONS)
         self.assertEqual(saved["collectionPageData"]["items"][0]["collectionId"], collection_id)
+
+
+    def test_comic_collection_rule_saves_without_preview_and_after_edit(self) -> None:
+        bridge = self._make_bridge()
+        bridge._repo.upsert_comic({
+            "resource_id": "comic-direct-save", "path": r"C:\comics\Japanese Alpha",
+            "title": "Alpha", "image_count": 3,
+        })
+        collection_id = bridge._repo.create_collection("Comic direct save", kind="comic")
+        payload = {
+            "enabled": True,
+            "rule": {"version": 2, "matchMode": "all", "conditions": [
+                {"field": "source_name", "operator": "contains", "value": "Japanese", "caseSensitive": False},
+            ]},
+        }
+        refreshed = []
+        bridge.resourcesChanged.connect(refreshed.append)
+        saved = json.loads(bridge.saveCollectionRule(collection_id, json.dumps(payload)))
+        self.assertTrue(saved["ok"], saved)
+        self.assertEqual(saved["collectionPage"], PAGE_COMIC_COLLECTIONS)
+        self.assertEqual(saved["collectionPageData"]["items"][0]["collectionId"], collection_id)
+        self.assertEqual(saved["rule"]["autoMemberCount"], 1)
+        self.assertTrue(bridge._repo.get_collection_rule(collection_id)["enabled"])
+
+        preview = json.loads(bridge.previewCollectionRule(collection_id, json.dumps(payload)))
+        payload["previewToken"] = preview["previewToken"]
+        payload["rule"]["conditions"][0]["value"] = "No match"
+        edited = json.loads(bridge.saveCollectionRule(collection_id, json.dumps(payload)))
+        self.assertTrue(edited["ok"], edited)
+        self.assertEqual(edited["rule"]["autoMemberCount"], 0)
+        self.assertEqual(bridge._repo.get_collection_rule(collection_id)["rule"]["conditions"][0]["value"], "No match")
+        self.assertEqual(refreshed, [], "rule save must only update the targeted collection page")
+
+    def test_comic_direct_save_still_validates_conditions_and_disable_mode(self) -> None:
+        bridge = self._make_bridge()
+        collection_id = bridge._repo.create_collection("Comic validation", kind="comic")
+        payload = {"enabled": True, "rule": {"version": 2, "matchMode": "all", "conditions": []}}
+        invalid = json.loads(bridge.saveCollectionRule(collection_id, json.dumps(payload)))
+        self.assertEqual(invalid["error"], "empty_conditions")
+        self.assertFalse(bridge._repo.get_collection_rule(collection_id)["enabled"])
+        payload["rule"]["conditions"] = [{"field": "source_name", "operator": "contains", "value": "Alpha"}]
+        self.assertTrue(json.loads(bridge.saveCollectionRule(collection_id, json.dumps(payload)))["ok"])
+        payload["enabled"] = False
+        rejected = json.loads(bridge.saveCollectionRule(collection_id, json.dumps(payload)))
+        self.assertEqual(rejected["error"], "disable_mode_required")
+        self.assertTrue(bridge._repo.get_collection_rule(collection_id)["enabled"])
+        payload["disableMode"] = "remove"
+        self.assertTrue(json.loads(bridge.saveCollectionRule(collection_id, json.dumps(payload)))["ok"])
+        self.assertFalse(bridge._repo.get_collection_rule(collection_id)["enabled"])
+
+    def test_novel_collection_rule_still_requires_preview(self) -> None:
+        bridge = self._make_bridge()
+        collection_id = bridge._repo.create_collection("Novel preview", kind=COLLECTION_KIND_TEXT_NOVEL)
+        payload = {"enabled": True, "rule": {"version": 2, "matchMode": "all", "conditions": [
+            {"field": "source_name", "operator": "contains", "value": "Alpha"},
+        ]}}
+        saved = json.loads(bridge.saveCollectionRule(collection_id, json.dumps(payload)))
+        self.assertEqual(saved["error"], "preview_required")
+        self.assertFalse(bridge._repo.get_collection_rule(collection_id)["enabled"])
 
 
 class SettingsUiStructureTests(unittest.TestCase):

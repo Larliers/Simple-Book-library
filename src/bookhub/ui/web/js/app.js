@@ -601,6 +601,7 @@ async function handleSettingsChanged(json) {
   const previousColumnCount = getRecommendationColumnsPerCategory(previousSettings);
   const previousTagScopes = JSON.stringify(previousSettings.tagManagerScopes || {});
   const previousTagHighlights = JSON.stringify(previousSettings.tagHighlights || {});
+  const previousIgnoredTags = JSON.stringify(previousSettings.ignoredTags || []);
   const previousWithoutSkin = Object.assign({}, previousSettings);
   const nextWithoutSkin = Object.assign({}, d);
   delete previousWithoutSkin.uiSkin;
@@ -625,6 +626,9 @@ async function handleSettingsChanged(json) {
   if (previousTagHighlights !== JSON.stringify(d.tagHighlights || {})) {
     refreshTagHighlightRows();
     if (State.tagHighlightMenu) renderTagColorSwatches();
+  }
+  if (previousIgnoredTags !== JSON.stringify(d.ignoredTags || [])) {
+    refreshTagCatalogAfterIgnoredTags();
   }
   if (d.theme) applyThemeConfig(d.theme);
   if (skinChanged) {
@@ -1160,6 +1164,12 @@ function renderTagCatalog(area, data) {
   area.appendChild(root);
   area.scrollTop = Math.max(0, Number(State.tagCatalogScrollTop) || 0);
   State.tagCatalogScrollTop = area.scrollTop;
+  const focusName = State.tagCatalogFocusName || "";
+  if (focusName) {
+    State.tagCatalogFocusName = "";
+    const match = [...root.querySelectorAll(".tag-link")].find((button) => button.dataset.tagName === focusName);
+    if (match && typeof match.focus === "function") match.focus({ preventScroll: true });
+  }
 }
 
 function tagSourceLabel(sourcePage) {
@@ -1879,6 +1889,7 @@ function renderBatchSelectionPanel(refs) {
   const quickAdd = elem("button", "primary-btn", t("batch.quick_add", "Batch Quick Add"));
   quickAdd.addEventListener("click", () => openBatchQuickAddModal(selectedResourceRefs()));
   const clearButton = elem("button", "ghost-btn", t("batch.clear_selection", "Clear selection"));
+  clearButton.setAttribute("aria-keyshortcuts", "Control+D");
   clearButton.addEventListener("click", () => {
     clearResourceSelection();
     syncResourceSelectionNodes();
@@ -2281,6 +2292,23 @@ function handleShortcutKeydown(event) {
     renderResourceSelectionDetail();
     return true;
   }
+  if (
+    event.ctrlKey
+    && !event.altKey
+    && !event.shiftKey
+    && !event.metaKey
+    && String(event.code || "") === "KeyD"
+    && State.resourceSelection.order.length
+  ) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (State.resourceSelection.selectedKeys.size) {
+      clearResourceSelection();
+      syncResourceSelectionNodes();
+      renderResourceSelectionDetail();
+    }
+    return true;
+  }
   if (!inputToken || !actionId) return false;
   event.preventDefault();
   event.stopPropagation();
@@ -2491,10 +2519,86 @@ function openTagHighlightMenu(event, tag, trigger) {
   state.removeButton.type = "button";
   state.removeButton.setAttribute("role", "menuitem");
   state.removeButton.addEventListener("click", () => saveTagHighlight({ action: "clear", tag }, false));
-  menu.append(highlight, palette, state.removeButton);
+  const ignoreButton = elem("button", null, t("tags.ignore.action", "Ignore this tag"));
+  ignoreButton.type = "button";
+  ignoreButton.setAttribute("role", "menuitem");
+  ignoreButton.addEventListener("click", () => saveIgnoredTag("ignore", tag));
+  menu.append(highlight, palette, state.removeButton, ignoreButton);
   renderTagColorSwatches();
   positionContextMenu(state.anchor);
   highlight.focus();
+}
+
+function tagCatalogNames(catalog) {
+  const names = [];
+  ((catalog && catalog.groups) || []).forEach((group) => {
+    (group.items || []).forEach((item) => {
+      if (item && item.name) names.push(String(item.name));
+    });
+  });
+  return names;
+}
+
+function nextTagCatalogFocus(catalog, tag) {
+  const names = tagCatalogNames(catalog);
+  const index = names.indexOf(String(tag || ""));
+  if (index < 0) return "";
+  return names[index + 1] || names[index - 1] || "";
+}
+
+function refreshTagCatalogAfterIgnoredTags() {
+  const focusTag = State.pendingIgnoredTagFocus || "";
+  State.pendingIgnoredTagFocus = "";
+  const detailOpen = Boolean(State.tagDetail && State.tagDetail.tag);
+  if (!focusTag) State.tagCatalogFocusName = "";
+  else if (State.tagCatalog) State.tagCatalogFocusName = nextTagCatalogFocus(State.tagCatalog, focusTag);
+  if (detailOpen || State.currentPage !== TAG_MANAGER_PAGE) {
+    State.tagCatalog = null;
+    return;
+  }
+  const area = $("contentArea");
+  if (area && State.tagCatalog) State.tagCatalogScrollTop = Number(area.scrollTop) || 0;
+  if (State.tagLoading) {
+    State.tagRequestId += 1;
+    State.tagLoading = false;
+  }
+  State.tagCatalog = null;
+  loadTagCatalog(true);
+}
+
+function saveIgnoredTag(action, tag) {
+  if (State.ignoredTagsSaving || !State.bridge?.updateIgnoredTags) return;
+  const normalized = String(tag || "").trim();
+  if (!normalized) return;
+  State.ignoredTagsSaving = true;
+  State.pendingIgnoredTagFocus = action === "ignore" ? normalized : "";
+  hideContextMenu(false);
+  State.bridge.updateIgnoredTags(JSON.stringify({ action, tag: normalized }), (json) => {
+    State.ignoredTagsSaving = false;
+    const result = safeParse(json);
+    if (!result?.ok) {
+      State.pendingIgnoredTagFocus = "";
+      showToast(
+        t("tags.ignore.action", "Ignore this tag"),
+        t("tags.ignore.save_failed", "Could not update ignored tags. Please try again."),
+        "warning"
+      );
+      return;
+    }
+    syncIgnoredTags(Array.isArray(result.tags) ? result.tags : []);
+  });
+}
+
+function syncIgnoredTags(nextTags) {
+  const previous = JSON.stringify(State.settings.ignoredTags || []);
+  const next = JSON.stringify(nextTags);
+  State.settings = Object.assign({}, State.settings, { ignoredTags: nextTags.slice() });
+  if (previous === next) {
+    State.pendingIgnoredTagFocus = "";
+    return;
+  }
+  refreshTagCatalogAfterIgnoredTags();
+  if (State.currentPage === "settings") renderSettings();
 }
 
 function positionContextMenu(event) {
@@ -3411,6 +3515,7 @@ const SETTINGS_SECTIONS = [
   ["errors", "settings.nav.errors"],
   ["collection_rules", "settings.nav.collection_rules"],
   ["auto_archive", "settings.nav.auto_archive"],
+  ["ignored_tags", "settings.nav.ignored_tags"],
 ];
 
 function renderSettings() {
@@ -3454,6 +3559,7 @@ function renderSettings() {
   }
   else if (section === "collection_rules") renderSettingsCollectionRules(panel);
   else if (section === "auto_archive") renderSettingsAutoArchive(panel);
+  else if (section === "ignored_tags") renderSettingsIgnoredTags(panel);
   else renderSettingsErrors(panel);
 }
 
@@ -3556,6 +3662,10 @@ function collectionRulePayload(draft, page) {
 
 function buildCollectionRuleEditor(host, detail, options) {
   const config = options || {};
+  const requiresPreview = detail.kind !== "comic";
+  const previewStaleMessage = requiresPreview
+    ? t("collection_rules.preview_stale", "Changes made. Preview again before saving.")
+    : t("collection_rules.comic_preview_stale", "Changes made. Consider previewing before saving.");
   const sourceRule = detail.rule || { matchMode: "all", conditions: [] };
   const availableFields = Array.isArray(detail.availableFields) && detail.availableFields.length
     ? detail.availableFields : ["source_name"];
@@ -3596,7 +3706,7 @@ function buildCollectionRuleEditor(host, detail, options) {
     draft.page = 1;
     renderPreview();
     syncActions();
-    live.textContent = t("collection_rules.preview_stale", "Changes made. Preview again before saving.");
+    live.textContent = previewStaleMessage;
   };
 
   const modeField = elem("div", "field collection-rule-mode");
@@ -3706,7 +3816,10 @@ function buildCollectionRuleEditor(host, detail, options) {
   const renderPreview = () => {
     clear(previewBody);
     if (!draft.preview) {
-      previewBody.appendChild(elem("p", "small-note", t("collection_rules.preview_empty", "Run a preview to review changes before saving.")));
+      const hint = requiresPreview
+        ? t("collection_rules.preview_empty", "Run a preview to review changes before saving.")
+        : t("collection_rules.comic_preview_empty", "Consider previewing the current configuration before saving.");
+      previewBody.appendChild(elem("p", "small-note", hint));
       return;
     }
     const stats = elem("div", "collection-rule-stats");
@@ -3745,9 +3858,12 @@ function buildCollectionRuleEditor(host, detail, options) {
   actions.appendChild(cancel); actions.appendChild(save); editor.appendChild(actions); editor.appendChild(live);
 
   const valid = () => !draft.enabled || draft.conditions.some((item) => String(item.value || "").trim());
+  const canSave = () => valid()
+    && !(draft.originalEnabled && !draft.enabled && !draft.disableMode)
+    && (!requiresPreview || Boolean(draft.previewToken));
   const syncActions = () => {
     previewButton.disabled = draft.busy || !valid() || (draft.originalEnabled && !draft.enabled && !draft.disableMode);
-    save.disabled = draft.busy || !draft.previewToken;
+    save.disabled = draft.busy || !canSave();
     enabled.disabled = draft.busy;
   };
   const runPreview = (page) => {
@@ -3761,7 +3877,7 @@ function buildCollectionRuleEditor(host, detail, options) {
       if (!result || !result.ok) { draft.previewToken = ""; live.textContent = collectionRuleError(result && result.error); syncActions(); return; }
       if (JSON.stringify(collectionRulePayload(draft, draft.page)) !== requestKey) {
         draft.previewToken = "";
-        live.textContent = t("collection_rules.preview_stale", "Changes made. Preview again before saving.");
+        live.textContent = previewStaleMessage;
         syncActions();
         return;
       }
@@ -3772,7 +3888,7 @@ function buildCollectionRuleEditor(host, detail, options) {
   };
   previewButton.addEventListener("click", () => runPreview(1));
   save.addEventListener("click", () => {
-    if (!draft.previewToken || draft.busy) return;
+    if (draft.busy || !canSave()) return;
     draft.busy = true;
     const submitRoot = modalRoot || editor;
     submitRoot.dataset.submitting = "true";
@@ -3973,6 +4089,35 @@ function saveArchivePreset() {
     }
     if (State.currentPage === "settings" && State._settingsSection === "auto_archive") renderSettings();
   });
+}
+
+function renderSettingsIgnoredTags(panel) {
+  const card = settingCard(t("settings.ignored_tags.title", "Ignored Tags"));
+  card.classList.add("ignored-tags-card");
+  card.appendChild(elem("p", "small-note", t(
+    "settings.ignored_tags.description",
+    "These tags stay on each book, but they are hidden from the tag directory. Lists, details, search, and Quick Add still show them."
+  )));
+  const tags = Array.isArray(State.settings.ignoredTags) ? State.settings.ignoredTags : [];
+  if (!tags.length) {
+    card.appendChild(elem("p", "small-note", t(
+      "settings.ignored_tags.empty",
+      "No ignored tags yet. Right-click a tag in the directory to ignore it."
+    )));
+  } else {
+    const list = elem("div", "ignored-tag-list");
+    tags.forEach((name) => {
+      const row = elem("div", "ignored-tag-row");
+      const label = elem("span", "ignored-tag-name", String(name));
+      const restore = elem("button", "ghost-btn", t("settings.ignored_tags.restore", "Stop ignoring"));
+      restore.type = "button";
+      restore.addEventListener("click", () => saveIgnoredTag("restore", name));
+      row.append(label, restore);
+      list.appendChild(row);
+    });
+    card.appendChild(list);
+  }
+  panel.appendChild(card);
 }
 
 function renderSettingsAutoArchive(panel) {

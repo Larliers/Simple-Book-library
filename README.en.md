@@ -79,7 +79,7 @@ Library can also import a folder as one regular book when it is within levels 1 
 ### Automatic collection rules
 
 - Each Book, Text Novel, or Comic collection can independently match source filenames or folder names with contains, excludes, starts-with, ends-with, and exact conditions. One resource may enter every matching collection.
-- Open **Edit collection rule…** from a collection card's context menu, or manage all rules under **Settings → Collection Rules**. A required preview shows additions, removals, manual keeps, and exclusions before saving.
+- Open **Edit collection rule…** from a collection card's context menu, or manage all rules under **Settings → Collection Rules**. The preview shows additions, removals, manual keeps, and exclusions. Comic rules can be saved and recomputed directly; book and novel rules still require a preview before saving.
 - These rules organize resources already imported into the local library. They neither browse nor download content.
 - Each rule condition can target the source name or stored metadata fields available for that resource type, including title, author, publisher, language, tags, and series. Manual tag changes update matching collections immediately, and rescans preserve manually managed novel tags.
 - The Text Novel main list has a sortable Series column; paths remain available in details. Existing novels gain a series on their next text scan.

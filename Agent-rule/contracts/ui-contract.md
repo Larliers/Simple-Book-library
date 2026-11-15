@@ -138,6 +138,12 @@ settings payload 必须提供三个互斥来源开关，默认全选且至少一
 - 标签行保留圆点、原名、数量及排序；仅名称使用圆角底色卡片，文字颜色保持原样。右键和 Shift+F10 共用 `#contextMenu`；取色输入期间显示未保存的预览色块，确认后写库并保持菜单打开，色块的 `×` 按钮可用键盘操作。Esc/外部点击关闭菜单并恢复标签焦点。
 - 页面可在保存前预览高亮，但失败时必须回滚到返回前的配置并提示；成功时仅原位更新标签行与色盘，不重新加载标签目录。两套皮肤共用布局，底色跟随当前皮肤变量。
 
+### 标签目录忽略名单
+
+- settings payload 必须包含 `ignoredTags: ["标签原名"]`。旧库无配置时返回空数组。名字按去掉首尾空白后的原名精确匹配，区分大小写；新忽略的名字插到开头，重复忽略不改顺序，也不删除已有高亮。
+- `updateIgnoredTags(payloadJson)` 接受 `ignore(tag)` 与 `restore(tag)`，返回 `{ok,error,tags}`。空白或非字符串标签返回 `error=invalid_tag` 且不写库；未知 action 或无法解析的 JSON 返回 `error=invalid_action`；SQLite 失败返回 `error=save_failed`。成功后推送包含 `ignoredTags` 的 settings。
+- 忽略只从 `getTagCatalog` 的字母分组和 `tagCount` 中排除。`getTagResources`、`getTags`、资源列表、详情、搜索和集合规则仍使用书上的原始标签。取消忽略只在设置页进行；名单变化时清掉目录缓存。当前正打开其他标签详情时不重载该详情，返回目录后再取新目录。目录视图上的忽略要保留滚动位置，并把焦点落到原行的下一个标签，没有则落到上一个。
+
 ## Shortcut Bindings Extension
 
 settings payload 必须提供完整的 `shortcutBindings`，十三个固定动作都必须返回；未绑定的动作使用空字符串：
@@ -224,7 +230,8 @@ settings payload 必须提供完整的 `shortcutBindings`，十三个固定动�
 - `getCollectionRules()` 返回书籍、Text Novel、Comic 合集摘要；`getCollectionRule(id)` 返回单合集规则、自动成员数与排除项。
 - 单合集详情另返回 `availableFields`；编辑器每条条件提供 `field` 下拉。新规则 version 2，version 1 条件按来源原名显示；切换字段立即使预览 token 失效。
 - `previewCollectionRule(id,payloadJson)` 只读校验并返回分页影响列表与 `previewToken`；任一编辑必须丢弃旧 token。
-- `saveCollectionRule(id,payloadJson)` 仅接受与当前配置一致的 token，原子保存规则及成员来源，返回 `collectionPage` / `collectionPageData` 定向缓存；不得广播全量 `resourcesChanged`。
+- `saveCollectionRule(id,payloadJson)` 按数据库中的合集 kind 校验：漫画可直接保存当前配置，不要求 token；书籍与文本小说仍要求与当前配置一致的 token。原子保存规则及成员来源，返回 `collectionPage` / `collectionPageData` 定向缓存；不得广播全量 `resourcesChanged`。
+- 漫画预览仅作建议，提示为「建议先预览当前配置，再确认保存」；修改后清空旧预览但仍可直接保存。无效条件、关闭方式未选和提交中仍禁止保存；设置页与右键弹窗共用此行为。
 - `clearCollectionRuleExclusion(id,resourceId)` 取消单项排除并立即重判，返回最新规则和定向合集页。
 - 影响预览固定展示 matched/add/remove/manual_kept/excluded；启用至少一条非空条件；关闭原启用规则必须提供 `disableMode=remove|convert`。
 - 合集卡片右键顺序为打开、编辑集合规则、重命名、删除；Settings 左栏按 kind 分组并搜索，右栏与模态复用编辑器。两套皮肤共享结构，740px 降为单栏，600px 条件行继续降级且无横向溢出。
@@ -255,7 +262,7 @@ settings payload 必须提供完整的 `shortcutBindings`，十三个固定动�
 - 合集名称按 trim + Unicode `casefold` 在同 kind 内复用；Tag trim 后按输入顺序、精确大小写去重；重复成员与已有 Tag 为幂等 no-op。
 - Bridge 只接受 `library|text_novel|comic` 来源和 `book|text_novel|comic` 合集键；错误仅返回 `invalid_payload|resource_not_found|resource_kind_mismatch|invalid_collection|storage_error`。
 - 多选范围只覆盖三类资源主页、合集详情和标签详情；虚拟列表的 Shift 范围按完整有序数据计算，漫画分页按当前页计算。
-- 单选继续显示资源详情；多选显示数量、类型计数、批量添加和清空选择。全部资源节点必须可聚焦并同步 `aria-selected`。
+- 单选继续显示资源详情；多选显示数量、类型计数、批量添加和清空选择。全部资源节点必须可聚焦并同步 `aria-selected`。可多选视图中 `Ctrl+D` 清空当前选择并回到空详情，不销毁有序范围。
 - 批量弹窗按 kind 分组，可多选既有合集、排队多个待创建名称，并以 chips 排队多个 Tag；提交期间所有关闭和编辑控件锁定。
 - 成功后关闭弹窗、清空选择并保持当前滚动位置；失败时弹窗和选择保持可重试状态。
 

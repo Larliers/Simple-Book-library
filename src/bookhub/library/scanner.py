@@ -22,7 +22,6 @@ from typing import Any, Callable
 from PIL import Image
 
 from bookhub.library.metadata import (
-    build_metadata_tags,
     build_thumbnail_by_extension,
     compute_fingerprints,
     extract_metadata_by_extension,
@@ -196,10 +195,10 @@ def _build_payload(
     author: str | None,
     publisher: str | None,
     language: str | None,
-    tags: list[str],
     thumbnail_path: str | None,
     fingerprints,
     ) -> dict[str, str | None]:
+    # tags_json/status are omitted so rescans keep user tags and reading status.
     return {
         "path": normalized_path,
         "file_name": file_name(file_path),
@@ -208,8 +207,6 @@ def _build_payload(
         "author": author,
         "publisher": publisher,
         "language": language,
-        "tags_json": json.dumps(tags, ensure_ascii=False),
-        "status": "UNREAD",
         "resource_type": extension.lstrip("."),
         "thumbnail_path": thumbnail_path,
         "fingerprint_sha256": fingerprints.sha256,
@@ -1380,7 +1377,6 @@ def scan_roots(
             author = metadata.author if metadata else None
             publisher = metadata.publisher if metadata else None
             language = metadata.language if metadata else None
-            tags = build_metadata_tags(metadata) if metadata else []
 
             thumb_out = _thumbnail_path_for(repository, normalized_path)
             thumbnail_path: str | None = None
@@ -1403,7 +1399,6 @@ def scan_roots(
                 author=author,
                 publisher=publisher,
                 language=language,
-                tags=tags,
                 thumbnail_path=thumbnail_path,
                 fingerprints=fingerprints,
             )

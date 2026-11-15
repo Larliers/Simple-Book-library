@@ -57,6 +57,7 @@ COLLECTION_KIND_COMIC = "comic"
 ARCHIVE_PRESET_TEXT_NOVEL_AUTHOR = "text_novel_author"
 AUTHOR_ARCHIVE_ENABLED_SETTING = "text_novel_author_archive_enabled"
 TAG_HIGHLIGHTS_SETTING = "tag_highlights"
+IGNORED_TAGS_SETTING = "ignored_tags"
 TAG_HIGHLIGHT_COLOR_PATTERN = re.compile(r"^#[0-9a-fA-F]{6}$")
 TAG_HIGHLIGHT_PRESET_COLORS = frozenset({"#ffe58a", "#bfeacf", "#f7c7d8", "#c8e2fa", "#dacdf7"})
 BOOK_FIELD_SORT_ORDERS = frozenset(
@@ -1177,6 +1178,60 @@ class LibraryRepository:
             )
             return {"ok": True, "error": "", "config": config}
 
+    @staticmethod
+    def _normalize_ignored_tags(raw: Any) -> list[str]:
+        if isinstance(raw, str):
+            try:
+                raw = json.loads(raw or "[]")
+            except json.JSONDecodeError:
+                raw = []
+        if not isinstance(raw, list):
+            return []
+        tags: list[str] = []
+        for item in raw:
+            if not isinstance(item, str):
+                continue
+            tag = item.strip()
+            if tag and tag not in tags:
+                tags.append(tag)
+        return tags
+
+    def get_ignored_tags(self) -> list[str]:
+        return self._normalize_ignored_tags(self.get_setting(IGNORED_TAGS_SETTING))
+
+    def update_ignored_tags(self, payload: Any) -> dict[str, Any]:
+        with self._connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                "SELECT value FROM app_settings WHERE key = ?", (IGNORED_TAGS_SETTING,)
+            ).fetchone()
+            try:
+                raw = json.loads(row["value"]) if row else None
+            except (TypeError, ValueError):
+                raw = None
+            tags = self._normalize_ignored_tags(raw)
+            if not isinstance(payload, dict):
+                return {"ok": False, "error": "invalid_action", "tags": tags}
+            action = payload.get("action")
+            tag = payload.get("tag")
+            if action not in {"ignore", "restore"}:
+                return {"ok": False, "error": "invalid_action", "tags": tags}
+            if not isinstance(tag, str) or not tag.strip():
+                return {"ok": False, "error": "invalid_tag", "tags": tags}
+            normalized = tag.strip()
+            if action == "ignore":
+                updated = tags if normalized in tags else [normalized, *tags]
+            else:
+                updated = [item for item in tags if item != normalized]
+            if updated == tags:
+                return {"ok": True, "error": "", "tags": tags}
+            conn.execute(
+                "INSERT INTO app_settings(key, value, updated_at) VALUES(?, ?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                (IGNORED_TAGS_SETTING, json.dumps(updated, ensure_ascii=False), now_utc_iso()),
+            )
+            return {"ok": True, "error": "", "tags": updated}
+
     def set_tag_manager_scopes(self, scopes: dict[str, Any]) -> dict[str, Any]:
         current = self.get_tag_manager_scopes()
         if not isinstance(scopes, dict) or set(scopes) != set(TAG_MANAGER_SCOPE_KEYS):
@@ -1756,11 +1811,18 @@ class LibraryRepository:
         with self._connection() as conn:
             existing = conn.execute(
                 "SELECT id, resource_id, cover_image_path, cover_source, cover_fingerprint, "
-                "manual_tags_json, hidden_tags_json FROM books WHERE path = ?",
+                "tags_json, status, manual_tags_json, hidden_tags_json FROM books WHERE path = ?",
                 (path,),
             ).fetchone()
             resource_type = payload.get("resource_type", "book")
-            tags_json = payload["tags_json"]
+            if "tags_json" in payload:
+                tags_json = payload["tags_json"]
+            else:
+                tags_json = (existing["tags_json"] or "[]") if existing else "[]"
+            if "status" in payload:
+                status = payload["status"]
+            else:
+                status = (existing["status"] or "UNREAD") if existing else "UNREAD"
             import_tags_json = "[]"
             manual_tags_json = "[]"
             hidden_tags_json = "[]"
@@ -1811,7 +1873,7 @@ class LibraryRepository:
                         import_tags_json,
                         manual_tags_json,
                         hidden_tags_json,
-                        payload.get("status", "UNREAD"),
+                        status,
                         payload.get("resource_type", "book"),
                         payload.get("thumbnail_path"),
                         cover_image_path,
@@ -1854,7 +1916,7 @@ class LibraryRepository:
                     import_tags_json,
                     manual_tags_json,
                     hidden_tags_json,
-                    payload.get("status", "UNREAD"),
+                    status,
                     payload.get("resource_type", "book"),
                     path,
                     payload.get("thumbnail_path"),
@@ -4119,9 +4181,12 @@ class LibraryRepository:
         return records
 
     def get_tag_catalog(self, order: str = "asc") -> dict[str, Any]:
+        ignored = set(self.get_ignored_tags())
         counts: dict[str, int] = {}
         for record in self._active_tag_records():
             for tag in self._visible_tag_values(record.get("tags", record.get("tags_json"))):
+                if tag in ignored:
+                    continue
                 counts[tag] = counts.get(tag, 0) + 1
 
         grouped: dict[str, list[str]] = {}

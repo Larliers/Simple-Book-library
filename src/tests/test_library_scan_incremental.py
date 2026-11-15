@@ -134,6 +134,44 @@ class LibraryScanIncrementalTests(unittest.TestCase):
                 self.assertEqual(second.skipped_unchanged_count, 0)
                 self.assertEqual(second.updated_count, 1)
 
+    def test_reprocess_keeps_manual_tags_and_status(self) -> None:
+        def touch(pdf_path: Path, repository: LibraryRepository, root: Path) -> None:
+            os.utime(pdf_path, (pdf_path.stat().st_atime, pdf_path.stat().st_mtime + 10))
+
+        def drop_thumbnail(pdf_path: Path, repository: LibraryRepository, root: Path) -> None:
+            record = next(iter(repository.map_library_books_for_scan([str(root)]).values()))
+            thumb_file = uri_to_path(str(record.get("thumbnail_path") or ""))
+            assert thumb_file is not None
+            thumb_file.unlink()
+
+        for trigger in (touch, drop_thumbnail):
+            with self.subTest(trigger=trigger.__name__), tempfile.TemporaryDirectory() as tmp_dir:
+                base = Path(tmp_dir)
+                root = base / "books"
+                root.mkdir(parents=True, exist_ok=True)
+                pdf_path = root / "tagged.pdf"
+                _write_mock_pdf(pdf_path)
+
+                repository = LibraryRepository(base / "library.db", base / "scan_report.json")
+                request = ScanRequest(
+                    roots=[LibraryScanRoot(path=str(root))], scan_depth=2, hash_strategy="size_mtime"
+                )
+                with _patched_library_scan(ParsedMetadata(title="Tagged", author="T")):
+                    scan_roots(repository, request)
+                    with repository._connection() as conn:
+                        row = conn.execute("SELECT id, resource_id FROM books").fetchone()
+                        conn.execute("UPDATE books SET status = 'READING' WHERE id = ?", (row["id"],))
+                    self.assertTrue(repository.add_resource_tag("library", row["resource_id"], "收藏"))
+
+                    trigger(pdf_path, repository, root)
+                    second = scan_roots(repository, request)
+                    self.assertEqual(second.updated_count, 1)
+
+                with repository._connection() as conn:
+                    status = conn.execute("SELECT status FROM books WHERE id = ?", (row["id"],)).fetchone()[0]
+                self.assertEqual(repository.get_book_tags(row["id"]), ["收藏"])
+                self.assertEqual(status, "READING")
+
     def test_upsert_preserves_uncomputed_fingerprints(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
             base = Path(tmp_dir)

@@ -33,7 +33,7 @@
   "output": ["match result", "impact preview", "atomic member delta", "scan summary", "targeted collection page data"],
   "upstream": ["LibraryRepository", "ScanWorker", "UiBridge"],
   "downstream": ["collection_rule_editor", "collection pages", "scan_report.json"],
-  "notes": "独立于 Text Rules；v1 名称条件升级读取为 v2 source_name；按 kind 限定字段，空值不命中且标签逐项判断；规则默认关闭；同资源可命中多个合集；手动来源与规则来源可重叠；排除只在持续命中时有效；规则保存及手动标签变更分别与对应成员变更同一 SQLite 事务"
+  "notes": "独立于 Text Rules；v1 名称条件升级读取为 v2 source_name；按 kind 限定字段，空值不命中且标签逐项判断；规则默认关闭；同资源可命中多个合集；手动来源与规则来源可重叠；排除只在持续命中时有效；规则保存及手动标签变更分别与对应成员变更同一 SQLite 事务；漫画规则预览可选并可直接保存重算，书籍/小说仍校验当前预览令牌"
 }
 ```
 
@@ -241,11 +241,11 @@
   "owner_agent": "ui-agent",
   "status": "active",
   "purpose": "按中文拼音与英文字母分组展示标签目录，并在标签详情中以统一网格展示三类关联资源",
-  "input": ["library_tags", "text_novel_tags", "comic_tags", "tag_manager_scopes", "tag_order", "tag_request_id", "tag_highlights"],
-  "output": ["tag_index", "tag_detail", "mixed_resources_with_source_page", "interaction_events", "tag_highlight_updates"],
+  "input": ["library_tags", "text_novel_tags", "comic_tags", "tag_manager_scopes", "tag_order", "tag_request_id", "tag_highlights", "ignored_tags"],
+  "output": ["tag_index", "tag_detail", "mixed_resources_with_source_page", "interaction_events", "tag_highlight_updates", "ignored_tag_updates"],
   "upstream": ["LibraryRepository", "UiBridge", "filename_parser", "comic_folder_scanner"],
   "downstream": ["resource_detail_binding", "external_open_action", "shortcut_action_dispatcher"],
-  "notes": "侧边栏位于随机推荐之后；A→Z/Z→A 仅会话保存，# 始终置尾；只统计所选范围内未缺失资源；请求以 request id 丢弃旧响应；名称高亮按原名精确保存到 app_settings，预设/自定义色盘复用右键菜单，删除色块不清除已应用高亮；Glass/Vaporwave 共用结构并支持键盘与窄屏"
+  "notes": "侧边栏位于随机推荐之后；A→Z/Z→A 仅会话保存，# 始终置尾；只统计所选范围内未缺失资源；请求以 request id 丢弃旧响应；名称高亮按原名精确保存到 app_settings，预设/自定义色盘复用右键菜单，删除色块不清除已应用高亮；忽略名单同样按原名精确保存，只从目录隐藏，设置页可取消忽略；Glass/Vaporwave 共用结构并支持键盘与窄屏"
 }
 ```
 

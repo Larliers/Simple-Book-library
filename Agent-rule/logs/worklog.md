@@ -3,6 +3,18 @@
 ## 最新记录
 
 ```json
+{"log_id":"worklog-20261020-001","timestamp":"2026-10-20T14:29:36+08:00","actor":"ui-agent","task":"漫画合集规则取消强制预览并修改提示","changes":["仅漫画编辑器按有效配置开放直接保存，保留可选预览、提交锁与关闭方式选择","Bridge 从数据库确认 kind，仅漫画跳过预览令牌校验并复用原子保存及定向回写","漫画提示改为建议先预览当前配置，再确认保存；修改配置后仅建议重新预览","同步双语 README、合同、角色、注册表与 src_construction 原位置说明"],"affected_files":["src/bookhub/ui/web/js/app.js","src/bookhub/ui/web_bridge.py","src/bookhub/i18n/locales/zh-cn.json","src/tests/js/test_collection_rules.js","src/tests/test_web_bridge_smoke.py","README.md","README.en.md","Agent-rule/agents/ui-agent.md","Agent-rule/contracts/ui-contract.md","Agent-rule/registry/module-registry.md","Agent-rule/logs/worklog.md","Agent-rule/logs/decision-log.md","Agent-rule/logs/history/2026-10-20.md","Agent-rule/logs/evidence/2026-10-20-comic-optional-preview.md","src_construction.md"],"outputs":["修复前 Node 在漫画无预览保存断言失败，Bridge 返回 preview_required","118 项相关 Python 测试通过","合集规则 Node 行为测试与 app.js 语法检查通过","临时 SQLite + Qt WebEngine：Glass/Vaporwave 在 1100/740/600px 的模态直接保存、Settings 预览后修改保存及成员回读通过"],"risks":["修改限于当前源码；书籍/小说集合规则及作者归档仍要求预览","直接保存会立即按当前配置重算漫画合集，操作前可选预览影响"],"rollback":"仅回退本次修改的代码和文案，不涉及 schema；已保存的规则和成员需在应用中重新配置恢复，不覆盖既有未提交改动","next_actions":[]}
+```
+
+```json
+{"log_id":"worklog-20261012-001","timestamp":"2026-10-12T16:20:00+08:00","actor":"ui-agent","task":"为标签目录增加可在设置中取消的忽略名单","changes":["app_settings.ignored_tags 按精确原名保存忽略名单，新名字插到开头，重复忽略不改顺序","get_tag_catalog 过滤忽略名；资源标签、详情、搜索建议、Quick Add 和集合规则保持原样","标签目录右键增加忽略此标签，成功后重拉目录并保留滚动，焦点落到相邻标签","设置侧栏在自动归档后提供忽略名单，只支持取消忽略","同步 UI agent、UI contract、模块登记与结构说明"],"affected_files":["src/bookhub/library/repository.py","src/bookhub/ui/web_bridge.py","src/bookhub/ui/web/js/app.js","src/bookhub/ui/web/css/base.css","src/bookhub/i18n/locales/zh-cn.json","src/tests/test_tag_management.py","src/tests/test_web_bridge_smoke.py","src/tests/js/test_tag_management.js","Agent-rule/agents/ui-agent.md","Agent-rule/contracts/ui-contract.md","Agent-rule/registry/module-registry.md","src_construction.md","Agent-rule/logs/history/2026-10-12.md","Agent-rule/logs/worklog.md"],"outputs":["src/tests/test_tag_management.py 10 项通过","src/tests/test_web_bridge_smoke.py 69 项通过","node src/tests/js/test_tag_management.js 输出 TAG_MANAGEMENT_BEHAVIOR_OK"],"risks":["忽略只影响标签目录；列表、详情、搜索和 Quick Add 仍显示这些标签","未做 Qt WebEngine 双皮肤真实界面验收","设置左栏在内容更高时仍会留下空白，本次不改变高度策略"],"next_actions":["在临时书库里右键忽略一个标签，确认目录消失、书上的标签仍在，再到设置里取消忽略"]}
+```
+
+```json
+{"log_id":"worklog-20261009-001","timestamp":"2026-10-09T19:20:00+08:00","actor":"ui-agent","task":"为资源多选补上 Ctrl+D 取消全部选择","changes":["在与 Ctrl+A 同级的固定手势中拦截 Ctrl+KeyD","有可选范围时吃掉按键，有选中项时清空选择、同步 aria-selected 并回到空详情，保留有序范围","清空按钮补充 aria-keyshortcuts","同步 UI agent、UI contract、结构说明与多选行为测试"],"affected_files":["src/bookhub/ui/web/js/app.js","src/tests/js/test_multi_select.js","Agent-rule/agents/ui-agent.md","Agent-rule/contracts/ui-contract.md","src_construction.md","Agent-rule/logs/history/2026-10-09.md","Agent-rule/logs/worklog.md"],"outputs":["node src/tests/js/test_multi_select.js 通过，输出 MULTI_SELECT_BEHAVIOR_OK"],"risks":["可多选页上的 Ctrl+D 优先于用户自行绑定的同一按键，并抑制 WebEngine 添加书签；输入框和弹窗中不触发","未做 Qt WebEngine 真实按键验收"],"next_actions":["若需要确认书签弹窗被抑制，再在临时书库里用真实按键验收"]}
+```
+
+```json
 {"log_id":"worklog-20261004-001","timestamp":"2026-10-04","actor":"maintenance-agent","task":"按本地开发记录提交并推送标签高亮与搜索快捷键","changes":["安全快进同步远端 f821d35 的 v2.6.0 版本与 README","核对并合并交付 2026-09-27 标签高亮、2026-09-28 搜索导航快捷键及配套原型和文档","补充开发交付记录与结构说明，排除既有 Python 字节码缓存"],"affected_files":["src/bookhub/library/repository.py","src/bookhub/ui/web_bridge.py","src/bookhub/ui/web/js/app.js","src/bookhub/ui/web/css/base.css","src/bookhub/i18n/locales/zh-cn.json","src/tests","collection-rules-prototype.html","Agent-rule/contracts/ui-contract.md","Agent-rule/registry/module-registry.md","Agent-rule/logs/history/2026-09-27.md","Agent-rule/logs/history/2026-09-28.md","Agent-rule/logs/history/2026-10-04.md","Agent-rule/logs/worklog.md","src_construction.md"],"outputs":["Python 全量 353 passed, 70 subtests passed","七组 Node 行为测试及两份生产 JS 语法检查通过","标签高亮与搜索快捷键 Glass/Vaporwave Qt WebEngine 临时书库验收通过"],"risks":["既有 resource.cpython-310.pyc 缓存改动保持未提交；本次不触发 Release"],"next_actions":["以 Git 输出核验最终提交与 origin/main 同步结果"]}
 ```
 
@@ -862,3 +874,22 @@
 
 ### 验证结果
 - 临时 SQLite 回归、完整 Python 349 tests、七组 Node 行为测试和真实 Qt WebEngine 双皮肤 1100/740/600px 双入口/键盘/启停/溢出检查通过；未打开真实用户书库。
+
+---
+
+## 2026-11-15 - 全项目性能审查与重扫清空书籍标签修复
+
+### 任务
+按 README 检查代码结构与优化方向（扫描提速、数据库搜索与维护、交互体验、潜在缺陷、遗留清单），面向 1K 以上显示器（用户含 4K 100%）；同时修复审查中核实的数据丢失缺陷。
+
+### 实现内容
+- `scanner._build_payload` 不再携带 `tags_json`/`status`；`repository.upsert_book` 在字段缺省时保留库中旧值。
+- 新增 `test_reprocess_keeps_manual_tags_and_status` 回归。
+- `bugissue.md` 新增 DATA-1 归档、阶段 A～E 新条目、PRODUCT-3 暂缓项，刷新既有条目行号并重排实施顺序。
+- 新增 `history/2026-11-15.md` 与 `evidence/2026-11-15-performance-audit.md`；更新 `src_construction.md`。
+
+### 验证结果
+- 全量 Python 360 passed / 72 subtests passed；对照脚本证明旧载荷清空标签、新载荷保留。
+
+### 风险
+- 已被旧版本清空的书籍标签无法恢复；审查新增条目多为静态证据，修复前需补运行时验证。

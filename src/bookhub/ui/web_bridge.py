@@ -107,6 +107,8 @@ def _web_strings() -> dict[str, str]:
         ("tags.highlight.delete_color", "Delete custom color"),
         ("tags.highlight.preview", "Color being created"),
         ("tags.highlight.save_failed", "Could not save the highlight. Please try again."),
+        ("tags.ignore.action", "Ignore this tag"),
+        ("tags.ignore.save_failed", "Could not update ignored tags. Please try again."),
         ("tags.highlight.color_yellow", "Yellow"),
         ("tags.highlight.color_green", "Green"),
         ("tags.highlight.color_pink", "Pink"),
@@ -244,6 +246,11 @@ def _web_strings() -> dict[str, str]:
         ("settings.nav.errors", "Error logs"),
         ("settings.nav.collection_rules", "Collection Rules"),
         ("settings.nav.auto_archive", "Auto Archive"),
+        ("settings.nav.ignored_tags", "Ignored Tags"),
+        ("settings.ignored_tags.title", "Ignored Tags"),
+        ("settings.ignored_tags.description", "These tags stay on each book, but they are hidden from the tag directory. Lists, details, search, and Quick Add still show them."),
+        ("settings.ignored_tags.empty", "No ignored tags yet. Right-click a tag in the directory to ignore it."),
+        ("settings.ignored_tags.restore", "Stop ignoring"),
         ("archive.open", "Auto Archive"),
         ("archive.manage", "Manage Auto Archive"),
         ("archive.back", "Back to Novel Collections"),
@@ -320,6 +327,8 @@ def _web_strings() -> dict[str, str]:
         ("collection_rules.preview", "Impact preview"),
         ("collection_rules.run_preview", "Preview"),
         ("collection_rules.preview_empty", "Run a preview to review changes before saving."),
+        ("collection_rules.comic_preview_empty", "Consider previewing the current configuration before saving."),
+        ("collection_rules.comic_preview_stale", "Changes made. Consider previewing before saving."),
         ("collection_rules.preview_stale", "Changes made. Preview again before saving."),
         ("collection_rules.preview_ready", "Preview is ready. You can save this configuration."),
         ("collection_rules.preview.matched", "Matched"),
@@ -931,6 +940,7 @@ class UiBridge(QObject):
             "recommendationColumnsPerCategory": repo.get_recommendation_columns_per_category(),
             "tagManagerScopes": repo.get_tag_manager_scopes(),
             "tagHighlights": repo.get_tag_highlights(),
+            "ignoredTags": repo.get_ignored_tags(),
             "shortcutBindings": repo.get_shortcut_bindings(),
             "comicPlaceholderCopy": repo.get_comic_placeholder_copy_enabled(),
             "autoGenerateComicThumbs": repo.get_auto_generate_comic_thumbnails_after_scan(),
@@ -1272,6 +1282,20 @@ class UiBridge(QObject):
         return json.dumps(result, ensure_ascii=False)
 
     @Slot(str, result=str)
+    def updateIgnoredTags(self, payload_json: str) -> str:
+        try:
+            payload = json.loads(payload_json)
+        except (TypeError, ValueError):
+            payload = None
+        try:
+            result = self._repo.update_ignored_tags(payload)
+        except sqlite3.Error:
+            result = {"ok": False, "error": "save_failed"}
+        if result.get("ok"):
+            self.push_settings()
+        return json.dumps(result, ensure_ascii=False)
+
+    @Slot(str, result=str)
     def getTagResources(self, tag: str) -> str:
         normalized_tag = str(tag or "").strip()
         items: list[dict[str, Any]] = []
@@ -1493,17 +1517,16 @@ class UiBridge(QObject):
             return json.dumps({"ok": False, "error": "invalid_payload"}, ensure_ascii=False)
         except ValueError as exc:
             return json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)
-        token = payload.get("previewToken")
-        preview_state = self._collection_rule_previews.get(int(collection_id))
-        if not isinstance(token, str) or not token or preview_state is None:
-            return json.dumps({"ok": False, "error": "preview_required"}, ensure_ascii=False)
         try:
-            canonical = self._collection_rule_canonical(enabled, rule, disable_mode)
-        except ValueError as exc:
-            return json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)
-        if token != preview_state["token"] or canonical != preview_state["canonical"]:
-            return json.dumps({"ok": False, "error": "stale_preview"}, ensure_ascii=False)
-        try:
+            detail = self._repo.get_collection_rule(int(collection_id))
+            if detail["kind"] != COLLECTION_KIND_COMIC:
+                token = payload.get("previewToken")
+                preview_state = self._collection_rule_previews.get(int(collection_id))
+                if not isinstance(token, str) or not token or preview_state is None:
+                    return json.dumps({"ok": False, "error": "preview_required"}, ensure_ascii=False)
+                canonical = self._collection_rule_canonical(enabled, rule, disable_mode)
+                if token != preview_state["token"] or canonical != preview_state["canonical"]:
+                    return json.dumps({"ok": False, "error": "stale_preview"}, ensure_ascii=False)
             preview = self._repo.save_collection_rule(
                 int(collection_id),
                 enabled=enabled,

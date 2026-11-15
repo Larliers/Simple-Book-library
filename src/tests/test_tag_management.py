@@ -288,6 +288,64 @@ class TagManagementRepositoryTests(unittest.TestCase):
         self.assertEqual(suggestions, ["白色"])
         self.assertEqual(build_metadata_tags(ParsedMetadata(author="波", language="zh")), [])
 
+    def test_ignored_tags_hide_exact_names_from_catalog_only(self) -> None:
+        repo = self._repo()
+        self.assertEqual(repo.get_ignored_tags(), [])
+        self._book(repo, "book-1")
+        repo.add_resource_tag("library", "book-1", "LOL")
+        repo.add_resource_tag("library", "book-1", "lol")
+        repo.add_resource_tag("library", "book-1", "白色")
+        self.assertTrue(repo.update_tag_highlight({
+            "action": "set", "tag": "LOL", "color": "#ffe58a",
+        })["ok"])
+
+        saved = repo.update_ignored_tags({"action": "ignore", "tag": "  LOL  "})
+        self.assertTrue(saved["ok"])
+        self.assertEqual(saved["tags"], ["LOL"])
+        repeated = repo.update_ignored_tags({"action": "ignore", "tag": "LOL"})
+        self.assertTrue(repeated["ok"])
+        self.assertEqual(repeated["tags"], ["LOL"])
+        newer = repo.update_ignored_tags({"action": "ignore", "tag": "白色"})
+        self.assertEqual(newer["tags"], ["白色", "LOL"])
+
+        names = [item["name"] for group in repo.get_tag_catalog("asc")["groups"] for item in group["items"]]
+        self.assertEqual(names, ["lol"])
+        self.assertEqual(repo.get_tag_catalog("asc")["tagCount"], 1)
+        self.assertEqual(repo.get_all_tags(), ["白色", "LOL", "lol"])
+        self.assertEqual(
+            [row["resource_id"] for row in repo.get_resources_by_tag("LOL")],
+            ["book-1"],
+        )
+        self.assertEqual(repo.get_tag_highlights()["byTag"]["LOL"], "#ffe58a")
+
+        missing = repo.update_ignored_tags({"action": "restore", "tag": "nope"})
+        self.assertTrue(missing["ok"])
+        self.assertEqual(missing["tags"], ["白色", "LOL"])
+        restored = repo.update_ignored_tags({"action": "restore", "tag": "LOL"})
+        self.assertEqual(restored["tags"], ["白色"])
+        visible = [item["name"] for group in repo.get_tag_catalog("asc")["groups"] for item in group["items"]]
+        self.assertEqual(visible, ["LOL", "lol"])
+
+        reopened = LibraryRepository(db_path=str(repo.db_path))
+        self.assertEqual(reopened.get_ignored_tags(), ["白色"])
+        self.assertEqual(reopened.get_tag_highlights()["byTag"]["LOL"], "#ffe58a")
+
+    def test_ignored_tag_invalid_payloads_do_not_write(self) -> None:
+        repo = self._repo()
+        self.assertTrue(repo.update_ignored_tags({"action": "ignore", "tag": "LOL"})["ok"])
+        original = repo.get_ignored_tags()
+        for payload, error in (
+            ({"action": "ignore", "tag": "  "}, "invalid_tag"),
+            ({"action": "ignore", "tag": 1}, "invalid_tag"),
+            ({"action": "nope", "tag": "LOL"}, "invalid_action"),
+            (None, "invalid_action"),
+        ):
+            result = repo.update_ignored_tags(payload)
+            self.assertFalse(result["ok"])
+            self.assertEqual(result["error"], error)
+            self.assertEqual(result["tags"], original)
+            self.assertEqual(repo.get_ignored_tags(), original)
+
 
 if __name__ == "__main__":
     unittest.main()
