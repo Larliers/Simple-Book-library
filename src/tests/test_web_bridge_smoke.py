@@ -1045,22 +1045,44 @@ class WebBridgeSmokeTests(unittest.TestCase):
 
     def test_viewport_buffer_screens_default_and_clamp(self) -> None:
         bridge = self._make_bridge()
-        self.assertEqual(bridge._repo.get_viewport_buffer_screens(), 3)
+        self.assertEqual(bridge._repo.get_viewport_buffer_screens(), 2)
+        bridge._repo.set_viewport_buffer_screens(1)
+        self.assertEqual(bridge._repo.get_viewport_buffer_screens(), 1)
         bridge._repo.set_viewport_buffer_screens(5)
         self.assertEqual(bridge._repo.get_viewport_buffer_screens(), 5)
         bridge._repo.set_viewport_buffer_screens(99)
-        self.assertEqual(bridge._repo.get_viewport_buffer_screens(), 3)
+        self.assertEqual(bridge._repo.get_viewport_buffer_screens(), 2)
         payload = bridge._settings_payload()
-        self.assertEqual(payload.get("viewportBufferScreens"), 3)
+        self.assertEqual(payload.get("viewportBufferScreens"), 2)
 
     def test_grid_columns_default_and_clamp(self) -> None:
         bridge = self._make_bridge()
-        self.assertEqual(bridge._repo.get_grid_columns(), 6)
+        self.assertEqual(bridge._repo.get_grid_columns(), 0)
         bridge._repo.set_grid_columns(8)
         self.assertEqual(bridge._repo.get_grid_columns(), 8)
         bridge._repo.set_grid_columns(99)
-        self.assertEqual(bridge._repo.get_grid_columns(), 6)
-        self.assertEqual(bridge._settings_payload().get("gridColumns"), 6)
+        self.assertEqual(bridge._repo.get_grid_columns(), 0)
+        self.assertEqual(bridge._settings_payload().get("gridColumns"), 0)
+
+    def test_zoom_slots_delegate_to_host(self) -> None:
+        bridge = self._make_bridge()
+        self.assertEqual(bridge.getZoomFactor(), 1.0)
+        bridge.resetZoom()
+
+        class Host:
+            zoom = 1.25
+
+            def web_zoom_factor(self) -> float:
+                return self.zoom
+
+            def reset_web_zoom(self) -> None:
+                self.zoom = 1.0
+
+        host = Host()
+        bridge.set_host(host)
+        self.assertEqual(bridge.getZoomFactor(), 1.25)
+        bridge.resetZoom()
+        self.assertEqual(bridge.getZoomFactor(), 1.0)
 
     def test_text_rules_get_save_preview_roundtrip(self) -> None:
         bridge = self._make_bridge()
@@ -1648,6 +1670,20 @@ class SettingsUiStructureTests(unittest.TestCase):
         )
         self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
         self.assertIn("MULTI_SELECT_BEHAVIOR_OK", completed.stdout)
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js is not available")
+    def test_cover_grid_metrics_frontend_behavior(self) -> None:
+        script = PROJECT_ROOT / "src" / "tests" / "js" / "test_cover_grid_metrics.js"
+        app_js = PROJECT_ROOT / "src" / "bookhub" / "ui" / "web" / "js" / "app.js"
+        completed = subprocess.run(
+            [shutil.which("node") or "node", str(script), str(app_js)],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        self.assertIn("COVER_GRID_METRICS_OK", completed.stdout)
 
     @unittest.skipUnless(shutil.which("node"), "Node.js is not available")
     def test_collection_rules_frontend_behavior(self) -> None:

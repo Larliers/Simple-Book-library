@@ -80,6 +80,7 @@ const nodes = {
 };
 
 const document = {
+  documentElement: { style: { setProperty() {} } },
   body: { dataset: {} },
   createElement: (tag) => new FakeNode(tag),
   createDocumentFragment: () => new FakeNode("fragment"),

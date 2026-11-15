@@ -181,7 +181,7 @@ src/
 - `src/tests/test_rule_preview.py`：Text 规则预览回归测试（自动样本、规则链回退、非法正则失败、空目录无样本）。
 - `src/tests/test_text_rule_structure_parser.py`：Text 规则结构解析测试（嵌套括号、括号外分隔符、样本格式分组）。
 - `src/tests/test_scan_pdf_degrade.py`：PDF 后端降级容错回归测试（PyMuPDF 不可用时的聚合 warning 与入库行为）；Library 扫描进度 `total=0` busy 语义；comic/text 扫描断言真实 total。
-- `src/tests/test_repository_orphan_cleanup.py`：根目录删除 LIKE 通配符误伤回归；整型设置非法值回退/越界 clamp（BUG-6），`scan_depth`/`text_preview_chars` setter 与 getter 共用归一化。
+- `src/tests/test_repository_orphan_cleanup.py`：根目录删除 LIKE 通配符误伤回归；整型设置非法值回退/越界 clamp（BUG-6，网格列数回落为自动 0、缓冲回落为 2），`scan_depth`/`text_preview_chars` setter 与 getter 共用归一化。
 - `src/tests/test_library_scan_incremental.py`：Library 增量扫描与 `hash_strategy` 分级指纹（未变跳过、touch 强制更新、缺缩略图重处理、COALESCE 保留指纹，以及这两条重处理路径保留书籍手动标签与阅读状态；进度回调抛出 `TaskCancelled` 时扫描在文件之间停止、已写入保留且不执行缺失清理）；`ScanRequest.roots` 使用 `LibraryScanRoot`。
 - `src/tests/test_text_scan_incremental.py`：Text Novel 同名 sidecar 扫描回归；覆盖 webp/png/jpg/jpeg 优先级、非同名忽略、无封面/坏图 warning、自动封面增删改、TXT 未变时封面仍刷新、有效 manual 不被扫描覆盖；以及默认标题剥 `Title:`、改规则后窄更新、`series` 独立持久化且不写入标签。
 - `src/tests/test_text_novel_sort.py`：Library/Text Novel 排序回归；覆盖原十档字段及小说系列升降序、空字段自然顺序、稳定兜底、非法设置回退、主页与合集分键持久化、书籍合集加入时间升降序，以及小说启动时从指纹回填 `file_mtime`。
@@ -191,7 +191,7 @@ src/
 - `src/tests/test_text_encoding.py`：TXT 编码探测回归（GBK/GB18030、UTF-8 BOM、简/繁偏好、低置信双候选、规则预览 `detectedEncoding`）。
 - `src/tests/test_missed_cleanup.py`：启动时清理遗留 `is_missing=1` 行；确认无 Missed 恢复 API；扫描缺失清理遇 `PermissionError` 时保留记录并记日志、真正删除的文件仍被清理。
 - `src/tests/test_comic_preview_pipeline.py`：漫画快扫占位与后台并行补图回归测试（占位复制、压缩替换、原图删除、超大图降采样、排序顺序、GIF/BMP/TIFF 入库与 GIF 首帧封面）。
-- `src/tests/test_cover_grid_settings.py`：封面选中边框归一化与 Repository 偏好持久化（含 Text Novel Grid/List、Text 规则预览高度/窗口尺寸/预设、随机推荐密度，以及原八项空绑定和新增五项默认快捷键的合法值、冲突、清除、旧配置兼容与重启持久化）；已不再依赖旧 Widgets 页。
+- `src/tests/test_cover_grid_settings.py`：封面选中边框归一化（颜色默认空字符串表示跟随皮肤）与 Repository 偏好持久化；`ui_defaults_migration_v1` 只改旧默认值且只跑一次（含 Text Novel Grid/List、Text 规则预览高度/窗口尺寸/预设、随机推荐密度，以及原八项空绑定和新增五项默认快捷键的合法值、冲突、清除、旧配置兼容与重启持久化）；已不再依赖旧 Widgets 页。
 - `src/tests/test_web_bridge_smoke.py`：漫画规则扩展覆盖无预览保存与成员重算、旧令牌不阻塞最新配置、空条件/关闭方式校验及书籍/小说预览要求隔离；Web Bridge / scheme / Text Rules CRUD 冒烟；`NAV_ITEMS` 含图书馆/书籍合集/文本小说/小说合集/漫画/漫画合集/随机推荐/标签管理；验证 Library/Text Novel 排序与系列 payload、持久化、搜索保序及 sort 事件，以及推荐、标签高亮与忽略名单、Quick Add、目录策略、更新、资源格式、合集、漫画、`.imgfolder` 打开路径/角标和 UI 皮肤热切换入口；`saveTextRules` 的 `scanned` 如实反映宿主是否接受扫描。
 - `src/tests/test_collection_rules.py`：集合规则来源原名与元数据字段匹配、v1/v2 兼容、旧库系列/标签迁移、三类隔离、空值/逐项标签语义、手动/规则双来源、排除生命周期、两种关闭方式、手动/批量标签即时重算及原子回滚、扫描后重算/失败隔离回归。
 - `src/tests/test_author_archive.py`：临时 SQLite 作者归档回归；覆盖跨路径、单本、空作者、复用与两类冲突、作者变更和扫描范围、手动成员与排除、关闭两种方式、受管操作保护、预览过期、Bridge 定向缓存及写入失败整批回滚。
@@ -204,6 +204,7 @@ src/
   - 忽略名单覆盖精确原名只从目录隐藏、大小写不同的标签仍在、详情和全量标签不受影响、高亮保留、重复忽略不改顺序，以及非法输入不写库。
 - `src/tests/test_text_thumbnail_tasks.py`：Text Novel 设置页缩略图任务回归；覆盖清空受控 sidecar 缓存、清除封面状态、从当前同名图重建，以及有效 manual 封面不被重建覆盖。
 - `src/tests/js/test_random_recommendations.js`：以 Node 内置 `vm` 和最小 DOM 假件真实执行生产 `app.js`；覆盖图书/小说/漫画推荐交互、缓存与响应式密度，以及 Library/Text Novel 的 Grid/List、排序下拉、可访问表头、小说主页系列列、封面列差异和书籍合集加入时间选项。
+- `src/tests/js/test_cover_grid_metrics.js`：以 Node 内置 `vm` 执行生产 `app.js` 的网格度量；覆盖 1920/2560/3840 内容宽度下自动列数卡宽区间、固定列数封顶、最小卡宽限列、间距与带元信息行高、非法值回落自动，以及 `devicePixelRatio` 2 时卡宽不超过 360 设备像素和缩放百分比格式化。
 - `src/tests/js/test_tag_management.js`：以 Node 内置 `vm` 和最小 DOM 假件执行生产 `app.js`；覆盖目录请求去重与旧响应丢弃、目录 click 调用 `openTag`、直接 `loadTagResources` 不发事件、标签详情、三类来源卡片、键盘/双击/右键路由、搜索禁用、范围至少一项、标签页前进/后退，以及目录滚动恢复与列表变化复位。忽略项覆盖右键菜单、失败不改目录、成功后保留滚动并聚焦相邻标签、打开中的其他详情不被重载，以及设置页取消忽略。
 - `src/tests/js/test_shortcuts.js`：以 Node 内置 `vm` 执行生产 `app.js`；覆盖按键规范化/保留键、侧键录入与去重、统一动作路由、跨来源资源上下文、输入/模态/长按屏蔽、冲突录入与系列导航，以及新增搜索聚焦全选、清空防抖和旧回包拦截、不可搜索页静默处理、三类主页切换。
 - `src/tests/js/test_quick_add.js`：以 Node 内置 `vm` 和最小 DOM 假件执行生产 `app.js`；覆盖单项快捷创建/Unicode casefold/成员调整，以及多资源多合集多 Tag payload、右键已选/未选分流、全控件提交锁、失败留窗、成功清选、滚动保持、显式表单标签和定向缓存回写。
@@ -227,11 +228,11 @@ src/
 ### 3.3 国际化组件（bookhub/i18n）
 - `src/bookhub/i18n/__init__.py`：国际化导出入口。
 - `src/bookhub/i18n/language.py`：语言切换、词典加载、回退策略。
-- `src/bookhub/i18n/locales/zh-cn.json`：中文文案键值表；含随机推荐、标签管理、快捷键、单项/批量 Quick Add、集合规则字段选择与标签回滚提示；设置导航将路径与扫描合并命名；含 `text_novel.sort.*` 系列排序及 `text.rules.step.loop_inline` 文案。
+- `src/bookhub/i18n/locales/zh-cn.json`：中文文案键值表；含自动列数、描边颜色留空提示、页面缩放与重置文案；含随机推荐、标签管理、快捷键、单项/批量 Quick Add、集合规则字段选择与标签回滚提示；设置导航将路径与扫描合并命名；含 `text_novel.sort.*` 系列排序及 `text.rules.step.loop_inline` 文案。
 
 ### 3.4 书库后端组件（bookhub/library）
 - `src/bookhub/library/__init__.py`：后端模块导出入口。
-- `src/bookhub/library/repository.py`：SQLite 读写中心；设置、书籍、合集、收藏、标签操作；`books.series` 与导入/手动保留/手动排除标签列由旧库启动迁移，既有文本标签作为保留基线，`tags_json` 始终为有效合并值；`upsert_book` 在载荷未带 `tags_json`/`status` 时于同一连接内沿用库中旧值，书籍重扫不再清空手动标签；合集成员/书籍所属合集查询只捕获 `sqlite3.Error`，写扫描日志后返回空列表；手动/批量标签写入与受影响资源规则成员变化同事务；文本小说作者预设按作者键批量归档并保留双来源和排除；Library/Text Novel 共用文件日期、标题、作者、标签、路径的稳定 SQL 排序，小说另支持系列，主页/合集分别持久化；快捷键持久化保留旧绑定并仅为缺失的新动作填默认键位；其余包含 Quick Add、缩略图、推荐、扫描策略和 UI 偏好。
+- `src/bookhub/library/repository.py`：SQLite 读写中心；设置、书籍、合集、收藏、标签操作；`books.series` 与导入/手动保留/手动排除标签列由旧库启动迁移，既有文本标签作为保留基线，`tags_json` 始终为有效合并值；`upsert_book` 在载荷未带 `tags_json`/`status` 时于同一连接内沿用库中旧值，书籍重扫不再清空手动标签；网格列数 0 表示自动（默认）、视口缓冲 1-6 默认 2、卡片间距默认 18、选中描边颜色空字符串表示跟随皮肤，`_migrate_ui_defaults_v1` 一次性把恰好等于旧默认的四项改为新默认；合集成员/书籍所属合集查询只捕获 `sqlite3.Error`，写扫描日志后返回空列表；手动/批量标签写入与受影响资源规则成员变化同事务；文本小说作者预设按作者键批量归档并保留双来源和排除；Library/Text Novel 共用文件日期、标题、作者、标签、路径的稳定 SQL 排序，小说另支持系列，主页/合集分别持久化；快捷键持久化保留旧绑定并仅为缺失的新动作填默认键位；其余包含 Quick Add、缩略图、推荐、扫描策略和 UI 偏好。
   - 标签高亮以 `app_settings.tag_highlights` 存储原名到颜色的映射与当前书库自定义色列表，四种更新操作在单次事务内读写；隐藏标签记录保留，无需表迁移。
   - 标签目录忽略名单以 `app_settings.ignored_tags` 存储精确原名数组，缺省为空且不建表；`ignore` / `restore` 在单次事务内读写。该名单只过滤 `get_tag_catalog`，不改 `tags_json`，也不写入文本小说每本的 `hidden_tags_json`。
 - `src/bookhub/library/scanner.py`：目录扫描与文件过滤；Library 单次 `os.walk` 同时入库 PDF/EPUB/HTML/MD/FB2/DOCX 与 `.imgfolder` 图片书，文件书载荷不携带 `tags_json`/`status` 以保留用户标签与阅读状态，候选限定根下 1～`scan_depth` 层、无子目录、至少 3 图且图片严格多于其他文件，目录快照采用直接文件名/size/mtime_ns，自然序首图写 `cover_image_path`，失去资格删除记录与关联，根遍历失败不清理；三类缺失清理经 `_source_missing` 只把 `FileNotFoundError`/`NotADirectoryError` 视为丢失，其余 IO 错误记日志并保留记录；Comic 入库叶子图片文件夹与 CBZ；Text 为 TXT 并复用 `text_cover.py` 完成同名 sidecar 选择、指纹和缓存，有效 manual 优先、损坏图 warning 降级；每次扫 TXT 都用当前根 `rules_json` 重抽 title/author/series/tag，系列独立写库，文件+封面未变只窄更新元数据，指纹或封面变了才整本 upsert；导入标签与手动意图合并，不把 `series:` 写入 `tags_json`；文本入库写入 `file_mtime`；其余包含目录策略、漫画快照/full、同名冲突、失踪清理、文本编码和进度语义。
@@ -263,28 +264,28 @@ src/
 
 ### 3.5 UI 主组件（bookhub/ui）
 - `src/bookhub/ui/__init__.py`：UI 包导出入口。
-- `src/bookhub/ui/web_window.py`：当前主窗口 `WebAppWindow`；负责 WebEngine、主题底色/缩放、扫描/缩略图/缓存迁移/更新、原生目录与封面选择、资源删除及设置写库；扫描、缩略图、缓存迁移三类任务经 `_reject_if_busy` 互斥，`start_scan` 返回是否真正启动；`closeEvent` 隐藏窗口后中断运行中的 worker 并各等待最多 5 秒；`scanDepth`、`textPreviewChars`、`comicPageSize`、`viewportBufferScreens`、`gridColumns` 均把原值交给 Repository 单一归一化，不在 Qt slot 预先 `int()`；扫描、根目录变更和资源删除同时发出标签目录失效信号；手动编辑书籍/小说封面时标记 `cover_source=manual`；`ShortcutWebView` 统一转发鼠标 Back/Forward 并阻止网页历史导航。
-- `src/bookhub/ui/web/js/app.js`：单一 SPA 壳；集合规则设置页与右键弹窗共用逐条件字段编辑器，变更字段使旧预览失效；漫画规则预览可选，有效配置可直接保存并提示建议预览，书籍/小说仍先预览；小说集合目录与设置页共用作者自动归档组件，提供分页预览、冲突和关闭方式，并引导受管集合操作；标签目录与详情分别记忆滚动位置，返回目录及侧栏切页恢复，列表变化后复位；文本小说主页 List 第四列为系列、小说合集保留路径；Glass/Vaporwave 通过目标 CSS 预加载和原子启用实现无刷新热切换；其余含 Library/Text/Comic 页面、排序、多选、Quick Add、标签、快捷键、推荐、搜索、主题和任务交互。
+- `src/bookhub/ui/web_window.py`：当前主窗口 `WebAppWindow`；负责 WebEngine、主题底色/缩放、扫描/缩略图/缓存迁移/更新、原生目录与封面选择、资源删除及设置写库；扫描、缩略图、缓存迁移三类任务经 `_reject_if_busy` 互斥，`start_scan` 返回是否真正启动；`closeEvent` 隐藏窗口后中断运行中的 worker 并各等待最多 5 秒；`web_zoom_factor` / `reset_web_zoom` 供前端读取缩放并一键回到 100% 且立即持久化；`scanDepth`、`textPreviewChars`、`comicPageSize`、`viewportBufferScreens`、`gridColumns` 均把原值交给 Repository 单一归一化，不在 Qt slot 预先 `int()`；扫描、根目录变更和资源删除同时发出标签目录失效信号；手动编辑书籍/小说封面时标记 `cover_source=manual`；`ShortcutWebView` 统一转发鼠标 Back/Forward 并阻止网页历史导航。
+- `src/bookhub/ui/web/js/app.js`：单一 SPA 壳；封面网格支持自动列数，最大卡宽为 `min(240, 360 / devicePixelRatio)`，固定列数同样封顶，间距读设置；`applyCardStyleVars` 注入间距与选中描边 CSS 变量；网格封面 lazy 加载、缓冲默认 2 屏；`devicePixelRatio` 变化时显示右上角缩放百分比与重置，设置页显示当前缩放，Ctrl+0 重置为 100%；集合规则设置页与右键弹窗共用逐条件字段编辑器，变更字段使旧预览失效；漫画规则预览可选，有效配置可直接保存并提示建议预览，书籍/小说仍先预览；小说集合目录与设置页共用作者自动归档组件，提供分页预览、冲突和关闭方式，并引导受管集合操作；标签目录与详情分别记忆滚动位置，返回目录及侧栏切页恢复，列表变化后复位；文本小说主页 List 第四列为系列、小说合集保留路径；Glass/Vaporwave 通过目标 CSS 预加载和原子启用实现无刷新热切换；其余含 Library/Text/Comic 页面、排序、多选、Quick Add、标签、快捷键、推荐、搜索、主题和任务交互。
   - 搜索与导航快捷键复用现有动作分发器；Ctrl+F 聚焦并全选当前页搜索，Ctrl+Shift+F 清空并刷新，Alt+1/2/3 进入三类资源主页。搜索请求和建议使用序号拒绝旧回包，切页取消待执行防抖；设置中均可重新绑定。
   - 标签目录复用右键菜单进行预设/自定义文字卡片高亮；原位更新、失败回滚、菜单内预览/色块删除与 Shift+F10/Esc 焦点管理均不重载目录。同一菜单可忽略精确原名；成功后重拉目录并保留滚动，焦点落到相邻标签。设置侧栏在自动归档后提供忽略名单，只支持取消忽略。
 - `src/bookhub/ui/web/js/text_rules.js`：Text Rules 宽屏遮罩三栏编辑器（字段/规则链/步骤/预览）；防抖单样本预览、多样本预览、内置模板、用户预设、常用正则与帮助抽屉；经 Bridge 读写 `rules_json`。`renderTextRulesPanel()` 仅在 `openTextRulesPanel` 打开时构建一次性外壳（`.tr-overlay`/`.tr-host`/header/footer，带入场动画）；此后所有编辑（字段切换、规则/步骤增删移动、source/类别/类型 change、模板/预设）改调用 `renderTrBody()` 仅重建 `.tr-body` 三栏内容并保存/恢复各栏 `scrollTop`，不再重播入场动画；`installTrWheelGuard` 在 host 上拦截落在 `<select>` 的滚轮事件（Windows 悬停滚轮会静默改变原生 select 值并触发 change），`preventDefault` 后手动转发 `deltaY` 给 `.tr-col`/`.tr-drawer-body`，修复滚动时误触发全量重建导致的「白屏/像整页重载」；预览 diag 展示 `detectedEncoding` 与置信度。
-- `src/bookhub/ui/web_bridge.py`：`UiBridge(QObject)` 前后端桥；`getCollectionRule` 另返回 `availableFields`，预览/保存接口承载 v2 条件，漫画按数据库 kind 允许无令牌直接保存当前配置并重算，书籍/小说仍用 canonical + preview token 拒绝过期保存；作者归档增 `getArchivePresets/previewArchivePreset/saveArchivePreset` 并以令牌和数据库快照校验、定向回写小说集合页；集合卡片摘要、人数和封面候选批量读取；资源 payload 含小说系列，单项标签失败时提示事务回滚；其余包括批量/单项 Quick Add、推荐、设置/扫描、资源 CRUD 与 Text Rules。
+- `src/bookhub/ui/web_bridge.py`：`UiBridge(QObject)` 前后端桥；`getZoomFactor` / `resetZoom` 转发宿主页面缩放；`getCollectionRule` 另返回 `availableFields`，预览/保存接口承载 v2 条件，漫画按数据库 kind 允许无令牌直接保存当前配置并重算，书籍/小说仍用 canonical + preview token 拒绝过期保存；作者归档增 `getArchivePresets/previewArchivePreset/saveArchivePreset` 并以令牌和数据库快照校验、定向回写小说集合页；集合卡片摘要、人数和封面候选批量读取；资源 payload 含小说系列，单项标签失败时提示事务回滚；其余包括批量/单项 Quick Add、推荐、设置/扫描、资源 CRUD 与 Text Rules。
   - `updateTagHighlight(payloadJson)` 返回 `{ok,error,config}`；成功发出包含 `tagHighlights` 的 settings 更新，SQLite 失败返回 `save_failed`，标签目录按原位状态回写。
   - `updateIgnoredTags(payloadJson)` 返回 `{ok,error,tags}`；成功发出包含 `ignoredTags` 的 settings 更新。空白标签返回 `invalid_tag`，无法解析的 JSON 返回 `invalid_action`，SQLite 失败返回 `save_failed`。
 - `src/bookhub/library/repository.py`：集合表增量迁移规则列及作者预设 `archive_preset/archive_key` 唯一归属；成员表记录 manual/rule 双来源并维护 Book/Comic 排除表；预览、保存、成员重算、关闭转换和排除恢复均走 SQLite 事务；作者预设在文本扫描批量重算、单独作者字段写入时即时重算，启用期间保护受管操作，关闭保留排除；Quick Add/批量加入固定记为手动来源并清同合集排除。
 - `src/bookhub/ui/web_scheme.py`：`app://` 自定义 URL scheme；`register_app_scheme()`（须在 QApplication 前调用）、`to_local_path()`（`file://`/裸路径归一化）、`AppSchemeHandler`（`app://app/*` 服务 `web/` 静态资源含 woff2 字体；`app://img/x?p=` 仅服务白名单封面图，越权拒绝）。
 - `src/bookhub/ui/web/index.html`：玻璃拟态 UI 骨架（侧栏含 Import Books、顶栏/主区/详情栏/遮罩/toast/右键菜单挂载点）；公共 `base.css` 常驻，初始 Glass link 以 `data-skin-link/data-skin` 标记并由 `app.js` 与 Vaporwave 缓存原子切换；`data-ui-skin` + `data-theme` 双轴，`#vwSceneMount` 供蒸汽波背景层。
 - `src/bookhub/ui/web/fonts/`：蒸汽波 Web 字体（Sora/Space Mono woff2 + OFL.txt）；`skins/vaporwave/fonts.css` 以从皮肤目录返回三级的相对 URL 解析为 `app://app/fonts/*`，不依赖 CDN。
-- `src/bookhub/ui/web/css/base.css`：布局/结构/动画（无 skin 色板）；集合规则五控件条件行在 740px/600px 逐级降为单列，设置双栏降单栏；作者归档控制、分页预览和集合角标共用结构，窄屏降栏；Glass/Vaporwave 由各皮肤色板提供视觉变量。
+- `src/bookhub/ui/web/css/base.css`：布局/结构/动画（无 skin 色板）；`.app-shell` 侧栏与详情栏宽度用 `clamp()` 随屏宽放大；缩放百分比提示与设置页缩放行的结构样式；集合规则五控件条件行在 740px/600px 逐级降为单列，设置双栏降单栏；作者归档控制、分页预览和集合角标共用结构，窄屏降栏；Glass/Vaporwave 由各皮肤色板提供视觉变量。
   - 标签名称卡片与右键色盘的共享结构在此定义；高亮底色混合当前皮肤背景，卡片不绘制边框或内阴影，名称文字沿用原色，圆点与数量不变。忽略名单行与名称共用同一基础样式，长标签名可换行，取消按钮不把设置卡撑出横向滚动。
 - `src/bookhub/ui/web/css/app.css`：legacy 入口，`@import` glass bundle（兼容旧引用）。
 - `src/bookhub/ui/web/css/skins/glass/tokens.css`：玻璃拟态 day/night CSS 变量。
-- `src/bookhub/ui/web/css/skins/glass/components.css`：玻璃拟态组件样式；含资源多选勾选标识、批量面板/分组弹窗/选中合集态，以及标签、推荐、快捷键和焦点样式。
+- `src/bookhub/ui/web/css/skins/glass/components.css`：玻璃拟态组件样式；`.main-stage.glass` 实色底不做实时模糊；网格间距与选中描边读 CSS 变量（缺省为皮肤蓝）；详情封面与文字 `clamp()`，2560 断点放大导航；含资源多选勾选标识、批量面板/分组弹窗/选中合集态，以及标签、推荐、快捷键和焦点样式。
 - `src/bookhub/ui/web/css/skins/vaporwave/fonts.css`：蒸汽波 @font-face，五个 `../../../fonts/` URL 从 `css/skins/vaporwave/` 正确解析到 `web/fonts/` 本地 woff2。
 - `src/bookhub/ui/web/css/skins/vaporwave/tokens.css`：蒸汽波 day/night token（Sora/Space Mono 语义变量）。
 - `src/bookhub/ui/web/css/skins/vaporwave/background.css`：vw-scene 大气渐变 + CRT 扫描线（已移除太阳/动态透视网格）；night 子选择器微调。
 - `src/bookhub/ui/web/css/skins/vaporwave/layout.css`：蒸汽波 z-index 层叠（不改生产 grid）。
-- `src/bookhub/ui/web/css/skins/vaporwave/components.css`：蒸汽波组件重皮肤；与 Glass 保持资源多选勾选标识、批量弹窗/分组/选中合集、标签、推荐及快捷键结构一致，使用霓虹焦点描边与 Space Mono。
+- `src/bookhub/ui/web/css/skins/vaporwave/components.css`：蒸汽波组件重皮肤；与 Glass 同步网格间距/选中描边变量（缺省为霓虹青）、详情区 `clamp()` 与 2560 断点；与 Glass 保持资源多选勾选标识、批量弹窗/分组/选中合集、标签、推荐及快捷键结构一致，使用霓虹焦点描边与 Space Mono。
 - `src/bookhub/ui/web/js/qwebchannel.js`：Qt 官方 `qwebchannel.js` 原样内置（从 Qt 资源导出）。
 - `requirements-dev.txt`：开发/测试依赖（`pytest==8.3.5`）；运行依赖仍见根目录 `requirements.txt`。
 
@@ -298,7 +299,7 @@ src/
 - `src/assets/app_icon_bookcase.ico`：Nuitka/Windows exe 使用的应用图标。
 - `src/bookhub/ui/resources/assets.py`：图标/资源加载，支持 icons 子目录与顶层资产图标。
 - `src/bookhub/ui/resources/font_runtime.py`：运行时字体服务；扫描并注册 `src/fonts` 字体文件、解析有效字体与回退策略。
-- `src/bookhub/ui/resources/layout_config.py`：布局尺寸与间距配置；包含 cover-only 选中边框宽度/颜色的归一化与运行时状态。
+- `src/bookhub/ui/resources/layout_config.py`：布局尺寸与间距配置；包含 cover-only 选中边框宽度/颜色的归一化与运行时状态；卡片间距默认 18，颜色空字符串表示跟随皮肤。
 - `src/bookhub/ui/resources/styles.py`：仅保留 `DEFAULT_FONT_STACK`，供 `WebAppWindow` 字体回退；旧全局 QSS/`build_app_style` 已随 Widgets UI 清理移除。
 
 ### 3.8 视图模型组件（bookhub/ui/viewmodels）
@@ -306,6 +307,7 @@ src/
 - `src/bookhub/ui/viewmodels/library_viewmodel.py`：Library/Text/Comic 资源查询过滤、字段前缀搜索（`title:`/`author:`/`tag:`）、普通 query 匹配 title/author/tags/path/info_text、视图模式、搜索建议状态。
 
 ## 4. 当前关键实现（简要）
+- 2026-11-15 阶段 B 4K 大屏优化（main，未发布）：自动列数并按像素比限制卡宽（4K 200% 下封面不再放大）；缓冲默认 2 屏、封面 lazy；Glass 主区不再实时模糊；侧栏/详情区随屏宽放大；卡片间距与选中描边设置生效并一次性迁移旧默认；Ctrl+滚轮显示缩放百分比，Ctrl+0 重置。
 - 2026-11-15 阶段 A 修复（main，未发布）：缺失清理只把「确实不存在」当丢失；合集查询错误写日志；三类后台任务统一互斥；关窗时协作取消扫描与缩略图任务；更新检查线程不再泄漏。A-2 路径大小写问题经实验证伪。
 - 2026-11-15 性能审查与 DATA-1 修复（main，未发布）：书籍重扫（文件变化或缩略图缺失）不再清空手动标签、重置阅读状态；全项目审查结论按 A～E 阶段写入 `bugissue.md`，FTS5 等大书库改造暂缓。
 - 2026-09-26 集合规则元数据扩展（main，未发布）：规则 v2 每条条件可选字段，旧 v1 保持来源原名语义；小说系列独立保存并在主列表替换路径列，旧小说下次扫描补齐；导入/手动标签分存，旧标签优先保留，单项和批量标签改动同事务重算对应规则。

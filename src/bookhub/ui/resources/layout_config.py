@@ -4,14 +4,15 @@ from dataclasses import dataclass
 
 CARD_SPACING_MIN = 6
 CARD_SPACING_MAX = 40
-DEFAULT_CARD_SPACING = 14
+DEFAULT_CARD_SPACING = 18
 TOPBAR_SEARCH_FONT_SIZE_MIN = 12
 TOPBAR_SEARCH_FONT_SIZE_MAX = 20
 DEFAULT_TOPBAR_SEARCH_FONT_SIZE = 15
 COVER_SELECTED_BORDER_WIDTH_MIN = 1
 COVER_SELECTED_BORDER_WIDTH_MAX = 6
 DEFAULT_COVER_SELECTED_BORDER_WIDTH = 2
-DEFAULT_COVER_SELECTED_BORDER_COLOR = "#8EA7C6"
+# Empty color means "follow the active skin".
+DEFAULT_COVER_SELECTED_BORDER_COLOR = ""
 
 
 def normalize_card_spacing(value: int | str | None) -> int:
@@ -40,6 +41,8 @@ def normalize_cover_selected_border_width(value: int | str | None) -> int:
 
 def normalize_cover_selected_border_color(value: str | None) -> str:
     text = str(value or "").strip().upper()
+    if not text:
+        return ""
     if text.startswith("#"):
         text = text[1:]
     if len(text) != 6:

@@ -28,6 +28,10 @@
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
+.main-stage.glass {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
 
 /* Sidebar */
 .sidebar {
@@ -252,7 +256,7 @@
 .tag-source-comic { color: var(--vw-primary); background: rgba(255, 113, 206, 0.12); border-color: rgba(255, 113, 206, 0.45); }
 .cover-grid {
   display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 148px));
-  gap: 18px; align-content: start;
+  gap: var(--card-gap, 18px); align-content: start;
   overflow-anchor: none;
 }
 .cover-grid.with-meta { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
@@ -277,11 +281,13 @@
   border: 1px solid rgba(255, 113, 206, 0.4); background: var(--vw-surface-high);
   box-shadow: var(--shadow-soft);
   transition: transform 180ms ease, box-shadow 180ms ease, outline-color 160ms ease;
-  outline: 2px solid transparent; outline-offset: 4px;
+  outline: var(--cover-selected-width, 2px) solid transparent; outline-offset: 4px;
 }
 .book-card:hover .cover { transform: rotate(-1deg) translateY(-3px); box-shadow: 4px 4px 0 var(--vw-hard-shadow), 0 0 14px rgba(255, 113, 206, 0.25); }
-.book-card.selected .cover { outline-color: var(--vw-cyan); box-shadow: 4px 4px 0 var(--vw-hard-shadow), 0 0 14px rgba(1, 205, 254, 0.35); }
-.book-card.selected .cover-fallback { outline-color: var(--vw-cyan); }
+.book-card.selected .cover { outline-color: var(--cover-selected-color, var(--vw-cyan)); box-shadow: 4px 4px 0 var(--vw-hard-shadow), 0 0 14px rgba(1, 205, 254, 0.35); }
+.book-card.selected .cover-fallback {
+  outline: var(--cover-selected-width, 2px) solid var(--cover-selected-color, var(--vw-cyan)); outline-offset: 4px;
+}
 .book-card.selected::after {
   content: "✓"; position: absolute; top: 7px; right: 7px; z-index: 3;
   display: grid; place-items: center; width: 24px; height: 24px; border-radius: 2px;
@@ -340,25 +346,25 @@
 .detail-empty { color: var(--muted); font-family: var(--font-mono); font-size: 12px; }
 .detail-content { display: flex; flex-direction: column; min-height: 0; overflow: auto; animation: fadeSlideDown 220ms ease; }
 .detail-cover-slot {
-  width: 190px; max-width: 82%; max-height: 285px;
+  width: clamp(190px, 9.5vw, 300px); max-width: 82%; max-height: clamp(285px, 14.25vw, 450px);
   align-self: center; display: grid; place-items: center;
   border-radius: var(--radius); background: rgba(185, 103, 255, 0.12);
 }
 .detail-cover {
-  width: auto; max-width: 100%; max-height: 285px; height: auto;
+  width: auto; max-width: 100%; max-height: clamp(285px, 14.25vw, 450px); height: auto;
   object-fit: contain; border-radius: var(--radius);
   border: 2px solid rgba(255, 113, 206, 0.5);
   box-shadow: var(--shadow), 0 0 20px rgba(255, 113, 206, 0.2);
 }
 .detail-cover-fallback {
-  width: 190px; max-width: 100%; aspect-ratio: 2 / 3; max-height: 285px; border-radius: var(--radius);
+  width: clamp(190px, 9.5vw, 300px); max-width: 100%; aspect-ratio: 2 / 3; max-height: clamp(285px, 14.25vw, 450px); border-radius: var(--radius);
   border: 2px solid rgba(255, 113, 206, 0.4);
   display: grid; place-items: center; color: var(--muted); text-align: center; padding: 12px;
   font-family: var(--font-mono); font-size: 11px;
   background: linear-gradient(135deg, rgba(185, 103, 255, 0.28), rgba(1, 205, 254, 0.1));
 }
-.detail-panel h2 { margin: 14px 0 8px; font-size: 19px; line-height: 1.2; overflow-wrap: anywhere; color: var(--vw-primary-soft); }
-.detail-meta { display: grid; gap: 8px; color: var(--ink); font-size: 13px; line-height: 1.5; }
+.detail-panel h2 { margin: 14px 0 8px; font-size: clamp(19px, 0.55vw + 8px, 24px); line-height: 1.2; overflow-wrap: anywhere; color: var(--vw-primary-soft); }
+.detail-meta { display: grid; gap: 8px; color: var(--ink); font-size: clamp(13px, 0.3vw + 7px, 16px); line-height: 1.5; }
 .detail-block { padding: 10px; border: 1px solid var(--line-dark); border-radius: var(--radius); background: var(--card-bg); overflow-wrap: anywhere; }
 .detail-block strong {
   font-family: var(--font-mono); font-size: 11px; color: var(--vw-cyan);
@@ -727,6 +733,12 @@ body[data-theme="night"] .path-add-btn:hover {
   display: block; padding: 8px; border-radius: 3px; background: var(--vw-grid-dark);
   color: var(--vw-secondary);
   font-family: var(--font-mono); font-size: 12px; word-break: break-all;
+}
+
+/* Card title/meta keep fixed sizes: the virtual grid assumes a fixed meta row height. */
+@media (min-width: 2560px) {
+  .nav-btn { min-height: 46px; font-size: 14px; }
+  .subtitle { font-size: 13px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

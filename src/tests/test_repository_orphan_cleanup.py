@@ -196,14 +196,14 @@ class RepositorySettingNormalizeTests(unittest.TestCase):
     def test_viewport_buffer_screens_invalid_falls_back_to_default(self) -> None:
         repo = self._repo()
         repo.set_viewport_buffer_screens(None)
-        self.assertEqual(repo.get_viewport_buffer_screens(), 3)
+        self.assertEqual(repo.get_viewport_buffer_screens(), 2)
 
     def test_grid_columns_invalid_and_outside_whitelist_fall_back(self) -> None:
         repo = self._repo()
         repo.set_grid_columns("abc")
-        self.assertEqual(repo.get_grid_columns(), 6)
+        self.assertEqual(repo.get_grid_columns(), 0)
         repo.set_grid_columns("9")
-        self.assertEqual(repo.get_grid_columns(), 6)
+        self.assertEqual(repo.get_grid_columns(), 0)
 
     def test_apply_setting_routes_invalid_integer_values_through_repository_normalizers(self) -> None:
         repo = self._repo()
@@ -214,8 +214,8 @@ class RepositorySettingNormalizeTests(unittest.TestCase):
                 WebAppWindow.apply_setting(window, key, "abc")
 
         self.assertEqual(repo.get_comic_page_size(), 48)
-        self.assertEqual(repo.get_viewport_buffer_screens(), 3)
-        self.assertEqual(repo.get_grid_columns(), 6)
+        self.assertEqual(repo.get_viewport_buffer_screens(), 2)
+        self.assertEqual(repo.get_grid_columns(), 0)
         self.assertEqual(bridge.push_resources_calls, 1)
 
     def test_apply_setting_normalizes_none_allowed_and_outside_values(self) -> None:
@@ -227,7 +227,7 @@ class RepositorySettingNormalizeTests(unittest.TestCase):
                 WebAppWindow.apply_setting(window, key, None)
         self.assertEqual(
             (repo.get_comic_page_size(), repo.get_viewport_buffer_screens(), repo.get_grid_columns()),
-            (48, 3, 6),
+            (48, 2, 0),
         )
 
         for key, value in (
@@ -249,7 +249,7 @@ class RepositorySettingNormalizeTests(unittest.TestCase):
             WebAppWindow.apply_setting(window, key, value)
         self.assertEqual(
             (repo.get_comic_page_size(), repo.get_viewport_buffer_screens(), repo.get_grid_columns()),
-            (48, 3, 6),
+            (48, 2, 0),
         )
         self.assertEqual(bridge.push_resources_calls, 3)
 

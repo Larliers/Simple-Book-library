@@ -609,6 +609,7 @@ async function handleSettingsChanged(json) {
   const changedBeyondSkin = JSON.stringify(previousWithoutSkin) !== JSON.stringify(nextWithoutSkin);
   const skinChanged = Boolean(d.uiSkin) && normalizeUiSkin(d.uiSkin) !== State.uiSkin;
   State.settings = d;
+  applyCardStyleVars();
   const itemCountChanged = previousItemCount !== getRecommendationItemsPerCategory(d);
   const columnCountChanged = previousColumnCount !== getRecommendationColumnsPerCategory(d);
   if (itemCountChanged) {
@@ -660,6 +661,7 @@ function loadBootstrap() {
     }
     applyStaticStrings();
     applyFont();
+    applyCardStyleVars();
     renderNav();
     applyThemeConfig(State.theme);
     startThemeEngine();
@@ -687,6 +689,16 @@ function applyFont() {
   }
   const size = State.settings.searchFontSize;
   if (size) $("searchInput").style.fontSize = size + "px";
+}
+
+function applyCardStyleVars() {
+  const root = document.documentElement.style;
+  root.setProperty("--card-gap", getCardSpacing() + "px");
+  const width = Math.min(6, Math.max(1, Math.round(Number(State.settings.coverBorderWidth) || 2)));
+  root.setProperty("--cover-selected-width", width + "px");
+  const color = String(State.settings.coverBorderColor || "").trim();
+  // Empty value removes the property, so the skin's own fallback color applies.
+  root.setProperty("--cover-selected-color", /^#[0-9a-f]{6}$/i.test(color) ? color : "");
 }
 
 /* ---------- navigation ---------- */
@@ -1313,16 +1325,33 @@ function renderRecommendations(area, data) {
 
 function getBufferScreens() {
   const v = Number(State.settings.viewportBufferScreens);
-  if (!Number.isFinite(v)) return 3;
-  return Math.min(6, Math.max(3, Math.round(v)));
+  if (!Number.isFinite(v)) return 2;
+  return Math.min(6, Math.max(1, Math.round(v)));
+}
+
+const GRID_COLUMNS_AUTO = 0;
+const COVER_CARD_MAX_WIDTH = 240;
+// Narrowest generated thumbnail (book covers are 360px; comic/image-folder are 420px).
+const COVER_THUMB_SOURCE_WIDTH = 360;
+
+// devicePixelRatio folds in both Windows scaling and Ctrl+wheel zoom.
+function coverCardMaxWidth() {
+  const dpr = Number(window.devicePixelRatio) || 1;
+  return Math.min(COVER_CARD_MAX_WIDTH, Math.floor(COVER_THUMB_SOURCE_WIDTH / dpr));
 }
 
 function getGridColumns() {
   const v = Number(State.settings.gridColumns);
-  if (!Number.isFinite(v)) return 6;
-  const allowed = new Set([4, 5, 6, 7, 8, 10, 12]);
+  if (!Number.isFinite(v)) return GRID_COLUMNS_AUTO;
+  const allowed = new Set([GRID_COLUMNS_AUTO, 4, 5, 6, 7, 8, 10, 12]);
   const rounded = Math.round(v);
-  return allowed.has(rounded) ? rounded : 6;
+  return allowed.has(rounded) ? rounded : GRID_COLUMNS_AUTO;
+}
+
+function getCardSpacing() {
+  const v = Number(State.settings.cardSpacing);
+  if (!Number.isFinite(v)) return 18;
+  return Math.min(40, Math.max(6, Math.round(v)));
 }
 
 function contentInnerWidth(area) {
@@ -1333,19 +1362,21 @@ function contentInnerWidth(area) {
 }
 
 function measureCoverGridMetrics(areaWidth, withMeta) {
-  const gap = 18;
+  const gap = getCardSpacing();
   const minCol = withMeta ? 140 : 100;
   const desired = getGridColumns();
-  // Cap columns so each cover stays readable; fewer cols => larger on-screen footprint => fewer concurrent decodes.
-  let cols = Math.max(1, Math.min(desired, Math.floor((areaWidth + gap) / (minCol + gap)) || 1));
+  const maxCard = Math.max(minCol, coverCardMaxWidth());
+  const maxFit = Math.max(1, Math.floor((areaWidth + gap) / (minCol + gap)) || 1);
+  const wanted = desired === GRID_COLUMNS_AUTO
+    ? Math.ceil((areaWidth + gap) / (maxCard + gap)) || 1
+    : desired;
+  const cols = Math.max(1, Math.min(wanted, maxFit));
   let cardWidth = (areaWidth - (cols - 1) * gap) / cols;
-  if (cardWidth < minCol && cols > 1) {
-    cols = Math.max(1, Math.floor((areaWidth + gap) / (minCol + gap)) || 1);
-    cardWidth = (areaWidth - (cols - 1) * gap) / cols;
-  }
+  const capped = cardWidth > maxCard;
+  if (capped) cardWidth = maxCard;
   const coverHeight = cardWidth * 1.5;
   const rowHeight = coverHeight + gap + (withMeta ? 48 : 0);
-  return { cols, cardWidth, coverHeight, rowHeight, gap };
+  return { cols, cardWidth, coverHeight, rowHeight, gap, capped };
 }
 
 function visibleIndexRange(scrollTop, viewH, itemCount, cols, rowH, bufferScreens) {
@@ -1417,7 +1448,10 @@ function mountVirtualCoverGrid(area, items, page, withMeta, gen, buildCard) {
   const sync = () => {
     if (gen != null && gen !== State.renderGen) return;
     const metrics = measureCoverGridMetrics(contentInnerWidth(area), withMeta);
-    grid.style.gridTemplateColumns = `repeat(${metrics.cols}, minmax(0, 1fr))`;
+    grid.style.gridTemplateColumns = metrics.capped
+      ? `repeat(${metrics.cols}, ${metrics.cardWidth}px)`
+      : `repeat(${metrics.cols}, minmax(0, 1fr))`;
+    grid.style.gap = `${metrics.gap}px`;
     const range = visibleIndexRange(
       area.scrollTop, area.clientHeight, items.length,
       metrics.cols, metrics.rowHeight, getBufferScreens()
@@ -1775,12 +1809,8 @@ function buildCover(item, cls) {
     const img = elem("img", cls);
     img.alt = item.title || "";
     img.decoding = "async";
-    // Grid covers: eager inside the virtual window (window size is capped by buffer screens).
-    if (cls === "cover" || cls === "mini-cover") {
-      img.loading = "eager";
-    } else {
-      img.loading = "lazy";
-    }
+    // Grid covers stay lazy: the virtual window keeps buffer rows in the DOM, Chromium only decodes near-view ones.
+    img.loading = cls === "mini-cover" ? "eager" : "lazy";
     img.src = item.cover;
     img.onerror = () => { img.replaceWith(buildCoverFallback(item, cls)); };
     return img;
@@ -2265,6 +2295,13 @@ function handleShortcutKeydown(event) {
     else if (!/^(Control|Shift|Alt|Meta)(Left|Right)$/.test(String(event.code || ""))) {
       showShortcutNotice("shortcut.binding_invalid");
     }
+    return true;
+  }
+  // QtWebEngine has Ctrl+wheel zoom but no built-in Ctrl+0 reset.
+  if (event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey
+      && (event.code === "Digit0" || event.code === "Numpad0")) {
+    event.preventDefault();
+    resetWebZoom();
     return true;
   }
   const browserToken = shortcutTokenFromKeyboardEvent(event);
@@ -4447,8 +4484,8 @@ function renderSettingsGeneral(panel) {
   grid.appendChild(selectField("settings.text_preview_chars", "textPreviewChars", [[500,"500"],[1000,"1000"],[2000,"2000"]], s.textPreviewChars));
   grid.appendChild(selectField("settings.comic_view_mode", "comicViewMode", [["waterfall", t("settings.comic_view_waterfall", "Waterfall")],["pagination", t("settings.comic_view_pagination", "Pagination")]], s.comicViewMode));
   grid.appendChild(selectField("settings.comic_page_size", "comicPageSize", [[24,"24"],[48,"48"],[72,"72"],[96,"96"]], s.comicPageSize));
-  grid.appendChild(selectField("settings.viewport_buffer_screens", "viewportBufferScreens", [[3,"3"],[4,"4"],[5,"5"],[6,"6"]], s.viewportBufferScreens ?? 3));
-  grid.appendChild(selectField("settings.grid_columns", "gridColumns", [[4,"4"],[5,"5"],[6,"6"],[7,"7"],[8,"8"],[10,"10"],[12,"12"]], s.gridColumns ?? 6));
+  grid.appendChild(selectField("settings.viewport_buffer_screens", "viewportBufferScreens", [[1,"1"],[2,"2"],[3,"3"],[4,"4"],[5,"5"],[6,"6"]], s.viewportBufferScreens ?? 2));
+  grid.appendChild(selectField("settings.grid_columns", "gridColumns", [[0, t("settings.grid_columns.auto", "Auto")],[4,"4"],[5,"5"],[6,"6"],[7,"7"],[8,"8"],[10,"10"],[12,"12"]], s.gridColumns ?? 0));
   grid.appendChild(selectField("settings.recommendation_items_per_category", "recommendationItemsPerCategory", [[3,"3"],[6,"6"],[9,"9"],[12,"12"]], s.recommendationItemsPerCategory ?? 6));
   grid.appendChild(selectField("settings.recommendation_columns_per_category", "recommendationColumnsPerCategory", [[1,"1"],[2,"2"],[3,"3"]], s.recommendationColumnsPerCategory ?? 2));
   grid.appendChild(selectField("settings.comic.thumbnail_workers", "comicThumbnailWorkers", [
@@ -4544,7 +4581,23 @@ function renderSettingsAppearance(panel) {
   const fontOptions = [["", t("settings.font_family.default", "(default)")]].concat((s.projectFonts || []).map((f) => [f, f]));
   grid.appendChild(selectField("settings.font_family", "fontFamily", fontOptions, s.fontFamily));
   grid.appendChild(selectField("settings.cover_border_width", "coverBorderWidth", [[1,"1"],[2,"2"],[3,"3"],[4,"4"]], s.coverBorderWidth));
-  grid.appendChild(textField("settings.cover_border_color", "coverBorderColor", s.coverBorderColor, "text"));
+  const colorField = textField("settings.cover_border_color", "coverBorderColor", s.coverBorderColor, "text");
+  colorField.querySelector("input").placeholder = t("settings.cover_border_color.hint", "Leave empty to follow the skin color");
+  grid.appendChild(colorField);
+  const zoomField = elem("div", "field");
+  zoomField.appendChild(elem("label", null, t("settings.zoom", "Page zoom")));
+  const zoomRow = elem("div", "zoom-setting-row");
+  const zoomValue = elem("span", "zoom-setting-value", "100%");
+  zoomValue.id = "zoomSettingValue";
+  const zoomReset = elem("button", "ghost-btn", t("settings.zoom.reset", "Reset to 100%"));
+  zoomReset.addEventListener("click", resetWebZoom);
+  zoomRow.appendChild(zoomValue);
+  zoomRow.appendChild(zoomReset);
+  zoomField.appendChild(zoomRow);
+  grid.appendChild(zoomField);
+  if (State.bridge && State.bridge.getZoomFactor) {
+    State.bridge.getZoomFactor((factor) => { zoomValue.textContent = formatZoomPercent(factor); });
+  }
   fontCard.appendChild(grid);
   panel.appendChild(fontCard);
 
@@ -5267,7 +5320,62 @@ function closeSuggestions() {
   $("suggestions").classList.remove("open");
 }
 
+/* ---------- zoom indicator ---------- */
+// Chromium Ctrl+wheel zoom changes devicePixelRatio; the factor itself lives on the native view.
+const ZoomIndicator = { lastDpr: window.devicePixelRatio || 1, hideTimer: null, node: null };
+
+function formatZoomPercent(factor) {
+  return Math.round((Number(factor) || 1) * 100) + "%";
+}
+
+function resetWebZoom() {
+  if (State.bridge && State.bridge.resetZoom) State.bridge.resetZoom();
+}
+
+function scheduleZoomIndicatorHide() {
+  clearTimeout(ZoomIndicator.hideTimer);
+  ZoomIndicator.hideTimer = setTimeout(() => {
+    if (ZoomIndicator.node) ZoomIndicator.node.classList.add("hidden");
+  }, 2000);
+}
+
+function ensureZoomIndicator() {
+  if (ZoomIndicator.node) return ZoomIndicator.node;
+  const node = elem("div", "zoom-indicator hidden");
+  node.setAttribute("role", "status");
+  node.appendChild(elem("span", "zoom-indicator-value"));
+  const reset = elem("button", "ghost-btn zoom-indicator-reset");
+  reset.addEventListener("click", resetWebZoom);
+  node.appendChild(reset);
+  node.addEventListener("mouseenter", () => clearTimeout(ZoomIndicator.hideTimer));
+  node.addEventListener("mouseleave", scheduleZoomIndicatorHide);
+  document.body.appendChild(node);
+  ZoomIndicator.node = node;
+  return node;
+}
+
+function showZoomIndicator(factor) {
+  const node = ensureZoomIndicator();
+  node.querySelector(".zoom-indicator-value").textContent = formatZoomPercent(factor);
+  const reset = node.querySelector(".zoom-indicator-reset");
+  reset.textContent = t("zoom.reset", "Reset");
+  reset.classList.toggle("hidden", Math.abs((Number(factor) || 1) - 1) < 0.001);
+  node.classList.remove("hidden");
+  scheduleZoomIndicatorHide();
+  const settingValue = document.getElementById("zoomSettingValue");
+  if (settingValue) settingValue.textContent = formatZoomPercent(factor);
+}
+
+function handleZoomResize() {
+  const dpr = window.devicePixelRatio || 1;
+  if (Math.abs(dpr - ZoomIndicator.lastDpr) < 0.001) return;
+  ZoomIndicator.lastDpr = dpr;
+  if (!State.bridge || !State.bridge.getZoomFactor) return;
+  State.bridge.getZoomFactor((factor) => showZoomIndicator(factor));
+}
+
 /* ---------- boot ---------- */
+if (typeof window.addEventListener === "function") window.addEventListener("resize", handleZoomResize);
 document.addEventListener("pointerdown", handleShortcutSideButton, true);
 document.addEventListener("mousedown", handleShortcutSideButton, true);
 document.addEventListener("mouseup", handleShortcutSideButton, true);

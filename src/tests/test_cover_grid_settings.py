@@ -189,6 +189,37 @@ class CoverGridSettingsTests(unittest.TestCase):
             DEFAULT_COVER_SELECTED_BORDER_COLOR,
         )
         self.assertEqual(normalize_cover_selected_border_color("00ff7a"), "#00FF7A")
+        self.assertEqual(DEFAULT_COVER_SELECTED_BORDER_COLOR, "")
+        self.assertEqual(normalize_cover_selected_border_color("  "), "")
+
+    def test_ui_defaults_migration_rewrites_only_old_defaults_once(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            paths = {"db_path": root / "library.db", "scan_report_path": root / "scan_report.json"}
+            repo = LibraryRepository(**paths)
+            self.assertEqual(repo.get_grid_columns(), 0)
+            self.assertEqual(repo.get_viewport_buffer_screens(), 2)
+            self.assertEqual(repo.get_card_spacing(), 18)
+            self.assertEqual(repo.get_cover_selected_border_color(), "")
+
+            # Simulate a pre-migration database: old defaults plus one user choice.
+            repo.set_setting("ui_defaults_migration_v1", None)
+            repo.set_setting("grid_columns", 6)
+            repo.set_setting("viewport_buffer_screens", 3)
+            repo.set_setting("card_spacing", 22)
+            repo.set_setting("cover_selected_border_color_hex", "#8ea7c6")
+
+            migrated = LibraryRepository(**paths)
+            self.assertEqual(migrated.get_grid_columns(), 0)
+            self.assertEqual(migrated.get_viewport_buffer_screens(), 2)
+            self.assertEqual(migrated.get_card_spacing(), 22)
+            self.assertEqual(migrated.get_cover_selected_border_color(), "")
+
+            migrated.set_grid_columns(6)
+            migrated.set_card_spacing(14)
+            reopened = LibraryRepository(**paths)
+            self.assertEqual(reopened.get_grid_columns(), 6)
+            self.assertEqual(reopened.get_card_spacing(), 14)
 
     def test_repository_cover_border_settings_persist_and_normalize(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

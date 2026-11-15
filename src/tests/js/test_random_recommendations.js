@@ -82,6 +82,7 @@ const nodes = {
 const observerStats = { created: 0, disconnected: 0 };
 
 const document = {
+  documentElement: { style: { setProperty() {} } },
   createElement: (tag) => new FakeNode(tag),
   createDocumentFragment: () => new FakeNode("fragment"),
   getElementById: (id) => nodes[id] || null,

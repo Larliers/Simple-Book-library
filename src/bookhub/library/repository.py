@@ -41,7 +41,7 @@ from bookhub.library.preview_paths import ensure_preview_structure
 DEFAULT_SCAN_DEPTH = 2
 SCAN_DEPTH_MIN = 1
 SCAN_DEPTH_MAX = 3
-DEFAULT_CARD_SPACING = 14
+DEFAULT_CARD_SPACING = 18
 CARD_SPACING_MIN = 6
 CARD_SPACING_MAX = 40
 DEFAULT_TOPBAR_SEARCH_FONT_SIZE = 15
@@ -50,7 +50,13 @@ TOPBAR_SEARCH_FONT_SIZE_MAX = 20
 DEFAULT_COVER_SELECTED_BORDER_WIDTH = 2
 COVER_SELECTED_BORDER_WIDTH_MIN = 1
 COVER_SELECTED_BORDER_WIDTH_MAX = 6
-DEFAULT_COVER_SELECTED_BORDER_COLOR = "#8EA7C6"
+# Empty color means "follow the active skin".
+DEFAULT_COVER_SELECTED_BORDER_COLOR = ""
+DEFAULT_GRID_COLUMNS = 0  # 0 = auto (fit by max card width)
+GRID_COLUMN_OPTIONS = {0, 4, 5, 6, 7, 8, 10, 12}
+DEFAULT_VIEWPORT_BUFFER_SCREENS = 2
+VIEWPORT_BUFFER_SCREEN_OPTIONS = {1, 2, 3, 4, 5, 6}
+UI_DEFAULTS_MIGRATION_KEY = "ui_defaults_migration_v1"
 COLLECTION_KIND_BOOK = "book"
 COLLECTION_KIND_TEXT_NOVEL = "text_novel"
 COLLECTION_KIND_COMIC = "comic"
@@ -206,6 +212,8 @@ def _normalize_cover_selected_border_width(value: int | str | None) -> int:
 
 def _normalize_cover_selected_border_color(value: str | None) -> str:
     text = str(value or "").strip().upper()
+    if not text:
+        return ""
     if text.startswith("#"):
         text = text[1:]
     if len(text) != 6:
@@ -610,9 +618,9 @@ class LibraryRepository:
         if self.get_setting("comic_page_size", None) is None:
             self.set_setting("comic_page_size", 48)
         if self.get_setting("viewport_buffer_screens", None) is None:
-            self.set_setting("viewport_buffer_screens", 3)
+            self.set_setting("viewport_buffer_screens", DEFAULT_VIEWPORT_BUFFER_SCREENS)
         if self.get_setting("grid_columns", None) is None:
-            self.set_setting("grid_columns", 6)
+            self.set_setting("grid_columns", DEFAULT_GRID_COLUMNS)
         if self.get_setting("recommendation_items_per_category", None) is None:
             self.set_setting("recommendation_items_per_category", 6)
         if self.get_setting("recommendation_columns_per_category", None) is None:
@@ -635,8 +643,31 @@ class LibraryRepository:
             self.set_setting("library_sort_order_fav", "added_desc")
         if self.get_setting("preview_cache_dir", None) is None:
             self.set_setting("preview_cache_dir", "")
+        self._migrate_ui_defaults_v1()
         with self._connection() as conn:
             self._cleanup_orphan_links(conn)
+
+    def _migrate_ui_defaults_v1(self) -> None:
+        """One-time move off the pre-4K defaults; values the user changed are kept."""
+        if self.get_setting(UI_DEFAULTS_MIGRATION_KEY, None):
+            return
+        old_to_new = (
+            ("grid_columns", 6, DEFAULT_GRID_COLUMNS),
+            ("viewport_buffer_screens", 3, DEFAULT_VIEWPORT_BUFFER_SCREENS),
+            ("card_spacing", 14, DEFAULT_CARD_SPACING),
+        )
+        for key, old, new in old_to_new:
+            raw = self.get_setting(key, None)
+            try:
+                matches = raw is not None and int(raw) == old
+            except (TypeError, ValueError):
+                matches = False
+            if matches:
+                self.set_setting(key, new)
+        color = str(self.get_setting("cover_selected_border_color_hex", "") or "").strip().upper()
+        if color in {"#8EA7C6", "8EA7C6"}:
+            self.set_setting("cover_selected_border_color_hex", DEFAULT_COVER_SELECTED_BORDER_COLOR)
+        self.set_setting(UI_DEFAULTS_MIGRATION_KEY, True)
 
     @staticmethod
     def normalize_path(path: str | Path) -> str:
@@ -936,13 +967,15 @@ class LibraryRepository:
         try:
             parsed = int(value)  # type: ignore[arg-type]
         except (TypeError, ValueError):
-            return 3
-        if parsed in {3, 4, 5, 6}:
+            return DEFAULT_VIEWPORT_BUFFER_SCREENS
+        if parsed in VIEWPORT_BUFFER_SCREEN_OPTIONS:
             return parsed
-        return 3
+        return DEFAULT_VIEWPORT_BUFFER_SCREENS
 
     def get_viewport_buffer_screens(self) -> int:
-        return self._normalize_viewport_buffer_screens(self.get_setting("viewport_buffer_screens", 3))
+        return self._normalize_viewport_buffer_screens(
+            self.get_setting("viewport_buffer_screens", DEFAULT_VIEWPORT_BUFFER_SCREENS)
+        )
 
     def set_viewport_buffer_screens(self, value: int | str) -> None:
         self.set_setting("viewport_buffer_screens", self._normalize_viewport_buffer_screens(value))
@@ -952,12 +985,11 @@ class LibraryRepository:
         try:
             parsed = int(value)  # type: ignore[arg-type]
         except (TypeError, ValueError):
-            return 6
-        allowed = {4, 5, 6, 7, 8, 10, 12}
-        return parsed if parsed in allowed else 6
+            return DEFAULT_GRID_COLUMNS
+        return parsed if parsed in GRID_COLUMN_OPTIONS else DEFAULT_GRID_COLUMNS
 
     def get_grid_columns(self) -> int:
-        return self._normalize_grid_columns(self.get_setting("grid_columns", 6))
+        return self._normalize_grid_columns(self.get_setting("grid_columns", DEFAULT_GRID_COLUMNS))
 
     def set_grid_columns(self, value: int | str) -> None:
         self.set_setting("grid_columns", self._normalize_grid_columns(value))

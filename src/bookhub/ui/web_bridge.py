@@ -420,6 +420,11 @@ def _web_strings() -> dict[str, str]:
         ("settings.comic_page_size", "Comic page size"),
         ("settings.viewport_buffer_screens", "Viewport buffer screens"),
         ("settings.grid_columns", "Covers per row"),
+        ("settings.grid_columns.auto", "Auto"),
+        ("settings.cover_border_color.hint", "Leave empty to follow the skin color"),
+        ("settings.zoom", "Page zoom"),
+        ("settings.zoom.reset", "Reset to 100%"),
+        ("zoom.reset", "Reset"),
         ("settings.recommendation_items_per_category", "Recommendations per category"),
         ("settings.recommendation_columns_per_category", "Columns per category"),
         ("settings.comic.placeholder_copy", "Comic scan: copy first image as placeholder"),
@@ -1881,6 +1886,17 @@ class UiBridge(QObject):
         self.push_resources()
 
     # ---- settings ------------------------------------------------------
+    @Slot(result=float)
+    def getZoomFactor(self) -> float:
+        if self._host is not None and hasattr(self._host, "web_zoom_factor"):
+            return float(self._host.web_zoom_factor())
+        return 1.0
+
+    @Slot()
+    def resetZoom(self) -> None:
+        if self._host is not None and hasattr(self._host, "reset_web_zoom"):
+            self._host.reset_web_zoom()
+
     @Slot(str, str)
     def setSetting(self, key: str, value: str) -> None:
         if self._host is not None and hasattr(self._host, "apply_setting"):

@@ -331,6 +331,14 @@ class WebAppWindow(QMainWindow):
         self._last_persisted_zoom = factor
         self._repository.set_setting("web_zoom_factor", factor)
 
+    def web_zoom_factor(self) -> float:
+        return round(float(self._view.zoomFactor()), 4)
+
+    def reset_web_zoom(self) -> None:
+        self._zoom_save_timer.stop()
+        self._view.setZoomFactor(1.0)
+        self._persist_web_zoom()
+
     # ---- exposed to bridge (project fonts) -----------------------------
     def project_fonts(self) -> list[str]:
         return list(self._project_font_families)
