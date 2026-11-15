@@ -215,7 +215,12 @@ syncSearchInputFromPage(TAG_MANAGER_PAGE);
 assert.strictEqual(document.getElementById("searchInput").disabled, true);
 
 let scopePayload = "";
-State.bridge.setTagManagerScopes = (payload, callback) => { scopePayload = payload; callback(JSON.stringify({ ok: true, error: "", scopes: JSON.parse(payload) })); };
+State.bridge.setTagManagerScopes = (payload, callback) => {
+  scopePayload = payload;
+  // Like the real bridge: push_settings() emits settingsChanged before the slot returns.
+  handleSettingsChanged(JSON.stringify(Object.assign({}, State.settings, { tagManagerScopes: JSON.parse(payload) })));
+  callback(JSON.stringify({ ok: true, error: "", scopes: JSON.parse(payload) }));
+};
 assert.strictEqual(setTagManagerScope("comic", false), true);
 assert.strictEqual(JSON.parse(scopePayload).comic, false);
 State.settings.tagManagerScopes = { library: false, text_novel: true, comic: false };

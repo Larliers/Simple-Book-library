@@ -38,7 +38,9 @@ from bookhub.ui.resources.layout_config import (
     normalize_topbar_search_font_size,
 )
 from bookhub.ui.resources.styles import DEFAULT_FONT_STACK
-from bookhub.ui.web_bridge import UiBridge
+from bookhub.ui.web_bridge import PAGE_COMIC, PAGE_COMIC_COLLECTIONS, UiBridge
+
+COMIC_FAMILY_PAGES = (PAGE_COMIC, PAGE_COMIC_COLLECTIONS)
 from bookhub.ui.web_scheme import AppSchemeHandler
 
 APP_INDEX_URL = "app://app/index.html"
@@ -417,7 +419,7 @@ class WebAppWindow(QMainWindow):
         elif key == "comicThumbnailWorkers":
             repo.set_comic_thumbnail_workers(value)
         if reload_needed:
-            self._bridge.push_resources()
+            self._bridge.push_resources(pages=COMIC_FAMILY_PAGES)
 
     @staticmethod
     def _as_bool(value: str) -> bool:
@@ -456,7 +458,8 @@ class WebAppWindow(QMainWindow):
             repo.add_root(directory)
             scope = "library"
         self._bridge.reload_data()
-        self._bridge.push_resources(recommendations_invalidated=True, tag_catalog_invalidated=True)
+        # A freshly added root has no scanned resources yet; the scan completion push invalidates tags.
+        self._bridge.push_resources(recommendations_invalidated=True)
         self._bridge.push_settings()
         if repo.get_auto_scan_on_path_change():
             self.start_scan(scope)

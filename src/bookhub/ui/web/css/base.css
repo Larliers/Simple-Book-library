@@ -200,12 +200,17 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .hidden { display: none !important; }
 
+/* Bottom-centre: clear of the top bar buttons and of the bottom-right toast stack. */
 .zoom-indicator {
-  position: fixed; top: 18px; right: 18px; z-index: 1300;
+  position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 1300;
   display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 14px;
   border: 1px solid var(--line); border-radius: var(--radius);
   background: var(--glass-strong); color: var(--ink); box-shadow: var(--shadow);
-  animation: fadeSlideDown 140ms ease;
+  animation: zoomIndicatorIn 140ms ease;
+}
+@keyframes zoomIndicatorIn {
+  from { opacity: 0; transform: translate(-50%, 6px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
 }
 .zoom-indicator-value { min-width: 48px; font-size: 16px; font-weight: 750; font-variant-numeric: tabular-nums; }
 .zoom-indicator-reset { min-height: 30px; }

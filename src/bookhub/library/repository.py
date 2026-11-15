@@ -1993,50 +1993,59 @@ class LibraryRepository:
             order_clause = "lower(COALESCE(title, file_name))"
 
         query = f"""
-            SELECT resource_id, file_name, extension, title, author, series, publisher, language, tags_json, status,
-                   resource_type, path, thumbnail_path, cover_image_path, cover_source, cover_fingerprint,
-                   info_text, is_missing, missing_reason, file_mtime
+            SELECT {self._BOOK_ROW_COLUMNS}
             FROM books
             {where_clause}
             ORDER BY {order_clause}
         """
         with self._connection() as conn:
             rows = conn.execute(query, tuple(params)).fetchall()  # noqa: S608
+        return [self._book_record(row) for row in rows]
 
-        records: list[dict[str, Any]] = []
-        for row in rows:
-            tags_value = row["tags_json"] or "[]"
-            try:
-                tags = json.loads(tags_value)
-            except json.JSONDecodeError:
-                tags = []
-            if not isinstance(tags, list):
-                tags = []
-            records.append(
-                {
-                    "resource_id": row["resource_id"],
-                    "file_name": row["file_name"],
-                    "extension": row["extension"],
-                    "title": row["title"] or Path(row["file_name"]).stem,
-                    "author": row["author"] or "",
-                    "series": row["series"] or "",
-                    "publisher": row["publisher"],
-                    "language": row["language"],
-                    "tags": [str(item) for item in tags],
-                    "status": row["status"],
-                    "resource_type": row["resource_type"],
-                    "path": row["path"],
-                    "thumbnail_path": row["thumbnail_path"],
-                    "cover_image_path": row["cover_image_path"],
-                    "cover_source": row["cover_source"],
-                    "cover_fingerprint": row["cover_fingerprint"],
-                    "info_text": row["info_text"],
-                    "is_missing": bool(row["is_missing"]),
-                    "missing_reason": row["missing_reason"],
-                    "file_mtime": int(row["file_mtime"] or 0),
-                }
-            )
-        return records
+    _BOOK_ROW_COLUMNS = """resource_id, file_name, extension, title, author, series, publisher, language, tags_json, status,
+                   resource_type, path, thumbnail_path, cover_image_path, cover_source, cover_fingerprint,
+                   info_text, is_missing, missing_reason, file_mtime"""
+
+    @staticmethod
+    def _book_record(row: sqlite3.Row) -> dict[str, Any]:
+        tags_value = row["tags_json"] or "[]"
+        try:
+            tags = json.loads(tags_value)
+        except json.JSONDecodeError:
+            tags = []
+        if not isinstance(tags, list):
+            tags = []
+        return {
+            "resource_id": row["resource_id"],
+            "file_name": row["file_name"],
+            "extension": row["extension"],
+            "title": row["title"] or Path(row["file_name"]).stem,
+            "author": row["author"] or "",
+            "series": row["series"] or "",
+            "publisher": row["publisher"],
+            "language": row["language"],
+            "tags": [str(item) for item in tags],
+            "status": row["status"],
+            "resource_type": row["resource_type"],
+            "path": row["path"],
+            "thumbnail_path": row["thumbnail_path"],
+            "cover_image_path": row["cover_image_path"],
+            "cover_source": row["cover_source"],
+            "cover_fingerprint": row["cover_fingerprint"],
+            "info_text": row["info_text"],
+            "is_missing": bool(row["is_missing"]),
+            "missing_reason": row["missing_reason"],
+            "file_mtime": int(row["file_mtime"] or 0),
+        }
+
+    def get_book_row_by_resource_id(self, resource_id: str) -> dict[str, Any] | None:
+        """Single-row lookup backed by the UNIQUE index on books.resource_id; includes missing rows."""
+        with self._connection() as conn:
+            row = conn.execute(
+                f"SELECT {self._BOOK_ROW_COLUMNS} FROM books WHERE resource_id = ?",  # noqa: S608
+                (str(resource_id or ""),),
+            ).fetchone()
+        return self._book_record(row) if row else None
 
     @staticmethod
     def _path_in_roots(path_value: str, roots: list[str]) -> bool:
@@ -2345,25 +2354,37 @@ class LibraryRepository:
         order_clause = self._comic_order_clause(order_by)
 
         query = f"""
-            SELECT resource_id, title, tags_json, path, comic_root, cover_image_path, thumbnail_path,
-                   cover_fingerprint, folder_size_mtime, folder_mtime, folder_modified_at,
-                   image_count, info_text, is_missing, missing_reason
+            SELECT {self._COMIC_ROW_COLUMNS}
             FROM comics
             {where_clause}
             ORDER BY {order_clause}
         """
         with self._connection() as conn:
             rows = conn.execute(query).fetchall()
-        records: list[dict[str, Any]] = []
-        for row in rows:
-            record = dict(row)
-            try:
-                tags = json.loads(record.get("tags_json") or "[]")
-            except (TypeError, json.JSONDecodeError):
-                tags = []
-            record["tags"] = [str(item) for item in tags] if isinstance(tags, list) else []
-            records.append(record)
-        return records
+        return [self._comic_record(row) for row in rows]
+
+    _COMIC_ROW_COLUMNS = """resource_id, title, tags_json, path, comic_root, cover_image_path, thumbnail_path,
+                   cover_fingerprint, folder_size_mtime, folder_mtime, folder_modified_at,
+                   image_count, info_text, is_missing, missing_reason"""
+
+    @staticmethod
+    def _comic_record(row: sqlite3.Row) -> dict[str, Any]:
+        record = dict(row)
+        try:
+            tags = json.loads(record.get("tags_json") or "[]")
+        except (TypeError, json.JSONDecodeError):
+            tags = []
+        record["tags"] = [str(item) for item in tags] if isinstance(tags, list) else []
+        return record
+
+    def get_comic_row_by_resource_id(self, resource_id: str) -> dict[str, Any] | None:
+        """Single-row lookup backed by the UNIQUE index on comics.resource_id; includes missing rows."""
+        with self._connection() as conn:
+            row = conn.execute(
+                f"SELECT {self._COMIC_ROW_COLUMNS} FROM comics WHERE resource_id = ?",  # noqa: S608
+                (str(resource_id or ""),),
+            ).fetchone()
+        return self._comic_record(row) if row else None
 
     def backfill_book_file_mtime(self) -> int:
         with self._connection() as conn:

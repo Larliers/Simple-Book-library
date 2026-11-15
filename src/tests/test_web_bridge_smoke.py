@@ -291,6 +291,68 @@ class WebBridgeSmokeTests(unittest.TestCase):
         self.assertTrue(payloads[1]["recommendationsInvalidated"])
         self.assertTrue(payloads[2]["tagCatalogInvalidated"])
 
+    def test_resource_edits_push_only_affected_pages_without_preview_text(self) -> None:
+        bridge = self._make_bridge()
+        bridge._repo.upsert_book({
+            "resource_id": "push-book", "path": r"C:\library\push.pdf", "file_name": "push.pdf",
+            "extension": ".pdf", "title": "Push", "resource_type": "book", "tags_json": "[]",
+            "info_text": "long preview " * 50,
+        })
+        bridge._repo.upsert_comic({
+            "resource_id": "push-comic", "path": r"C:\comics\push", "title": "Push Comic",
+            "image_count": 1, "info_text": "comic sidecar",
+            "thumbnail_path": r"C:\missing\thumb.webp", "cover_image_path": r"C:\comics\push\001.jpg",
+        })
+        bridge.reload_data()
+        payloads: list[dict[str, object]] = []
+        bridge.resourcesChanged.connect(lambda raw: payloads.append(json.loads(raw)))
+
+        def last_pages() -> set[str]:
+            self.assertTrue(payloads[-1].get("partial"), payloads[-1].keys())
+            return set(payloads[-1]["pages"])
+
+        self.assertTrue(bridge.addResourceTag(PAGE_LIBRARY, "push-book", "T"))
+        self.assertEqual(last_pages(), {PAGE_LIBRARY, PAGE_COLLECTIONS})
+        self.assertTrue(payloads[-1]["tagCatalogInvalidated"])
+        self.assertTrue(bridge.removeResourceTag(PAGE_COMIC, "push-comic", "missing") is False)
+        self.assertTrue(bridge.addResourceTag(PAGE_COMIC_COLLECTIONS, "push-comic", "T"))
+        self.assertEqual(last_pages(), {PAGE_COMIC, PAGE_COMIC_COLLECTIONS})
+        bridge.toggleFavorite(PAGE_TEXT, "push-book")
+        self.assertEqual(last_pages(), {PAGE_TEXT, PAGE_NOVEL_COLLECTIONS})
+
+        cid = bridge.createCollection(PAGE_COMIC_COLLECTIONS, "Push C")
+        self.assertEqual(last_pages(), {PAGE_COMIC_COLLECTIONS})
+        bridge.renameCollection(cid, "Push C2")
+        self.assertEqual(last_pages(), {PAGE_COMIC_COLLECTIONS})
+        bridge.setCollectionMembership("push-comic", cid, True)
+        bridge.removeFromCollection("push-comic", cid)
+        self.assertEqual(last_pages(), {PAGE_COMIC_COLLECTIONS})
+        bridge.deleteCollection(cid)
+        self.assertEqual(last_pages(), {PAGE_COMIC_COLLECTIONS})
+
+        count = len(payloads)
+        bridge.setPageSort(PAGE_LIBRARY, "title_desc")
+        self.assertEqual(len(payloads), count, "setPageSort returns the page instead of broadcasting")
+
+        bridge.push_resources()
+        full = payloads[-1]
+        self.assertNotIn("partial", full)
+        for page, data in full["pages"].items():
+            for item in data.get("items", []):
+                self.assertNotIn("info", item, page)
+        comic_item = full["pages"][PAGE_COMIC]["items"][0]
+        self.assertIn("thumb.webp", comic_item["cover"], "missing thumbnail is not stat-filtered")
+        self.assertIn("001.jpg", comic_item["coverFallback"])
+
+        self.assertIn("long preview", json.loads(bridge.getDetail(PAGE_LIBRARY, "push-book"))["info"])
+        self.assertEqual(json.loads(bridge.getDetail(PAGE_COMIC, "push-comic"))["info"], "comic sidecar")
+
+        opened: list[str] = []
+        with patch.object(bridge, "_open_external", side_effect=opened.append):
+            bridge.openFolder("push-comic")
+            bridge.openFolder("push-book")
+        self.assertEqual(opened, [r"C:\comics\push", r"C:\library\push.pdf"])
+
     def test_library_payload_includes_extension(self) -> None:
         bridge = self._make_bridge()
         with tempfile.TemporaryDirectory() as tmp:
@@ -1670,6 +1732,20 @@ class SettingsUiStructureTests(unittest.TestCase):
         )
         self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
         self.assertIn("MULTI_SELECT_BEHAVIOR_OK", completed.stdout)
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js is not available")
+    def test_interaction_refresh_frontend_behavior(self) -> None:
+        script = PROJECT_ROOT / "src" / "tests" / "js" / "test_interaction_refresh.js"
+        app_js = PROJECT_ROOT / "src" / "bookhub" / "ui" / "web" / "js" / "app.js"
+        completed = subprocess.run(
+            [shutil.which("node") or "node", str(script), str(app_js)],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        self.assertIn("INTERACTION_REFRESH_OK", completed.stdout)
 
     @unittest.skipUnless(shutil.which("node"), "Node.js is not available")
     def test_cover_grid_metrics_frontend_behavior(self) -> None:

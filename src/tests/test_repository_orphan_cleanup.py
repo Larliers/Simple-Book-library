@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from bookhub.library import LibraryRepository
 from bookhub.ui.web_window import WebAppWindow
@@ -155,7 +156,7 @@ class RepositorySettingNormalizeTests(unittest.TestCase):
 
     def _window(self, repo: LibraryRepository) -> tuple[SimpleNamespace, SimpleNamespace]:
         bridge = SimpleNamespace(push_resources_calls=0)
-        bridge.push_resources = lambda: setattr(
+        bridge.push_resources = lambda **_kwargs: setattr(
             bridge,
             "push_resources_calls",
             bridge.push_resources_calls + 1,
@@ -252,6 +253,26 @@ class RepositorySettingNormalizeTests(unittest.TestCase):
             (48, 2, 0),
         )
         self.assertEqual(bridge.push_resources_calls, 3)
+
+    def test_add_root_does_not_invalidate_tag_catalog_but_remove_root_does(self) -> None:
+        repo = self._repo()
+        repo.set_auto_scan_on_path_change(False)
+        pushes: list[dict[str, object]] = []
+        bridge = SimpleNamespace(
+            reload_data=lambda: None,
+            push_settings=lambda: None,
+            push_resources=lambda **kwargs: pushes.append(kwargs),
+        )
+        scans: list[str] = []
+        window = SimpleNamespace(_repository=repo, _bridge=bridge, start_scan=scans.append)
+        root = tempfile.mkdtemp(prefix="bookhub_root_")
+        with patch("bookhub.ui.web_window.QFileDialog.getExistingDirectory", return_value=root):
+            WebAppWindow.add_root(window, "text")
+        self.assertFalse(pushes[-1].get("tag_catalog_invalidated", False))
+        self.assertEqual(scans, [])
+
+        WebAppWindow.remove_root(window, "text", root)
+        self.assertTrue(pushes[-1].get("tag_catalog_invalidated"))
 
 
 if __name__ == "__main__":

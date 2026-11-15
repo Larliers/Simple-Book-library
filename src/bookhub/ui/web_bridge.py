@@ -7,7 +7,7 @@ import sqlite3
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 from urllib.parse import quote
 from uuid import uuid4
 
@@ -59,6 +59,24 @@ NAV_ITEMS = [
 ]
 
 COMIC_PAGES = {PAGE_COMIC, PAGE_COMIC_COLLECTIONS}
+
+RESOURCE_PAGE_FAMILIES = (
+    (PAGE_LIBRARY, PAGE_COLLECTIONS),
+    (PAGE_TEXT, PAGE_NOVEL_COLLECTIONS),
+    (PAGE_COMIC, PAGE_COMIC_COLLECTIONS),
+)
+
+
+BOOK_TABLE_PAGES = RESOURCE_PAGE_FAMILIES[0] + RESOURCE_PAGE_FAMILIES[1]
+
+
+def _family_pages(page: str) -> tuple[str, ...] | None:
+    """Main page plus its collection page; a resource change can only show up inside one family.
+    ``None`` for pages outside any family, meaning callers fall back to a full push."""
+    for family in RESOURCE_PAGE_FAMILIES:
+        if page in family:
+            return family
+    return None
 
 
 def _kind_for_page(page: str) -> str:
@@ -692,7 +710,10 @@ class UiBridge(QObject):
         return self._library_vm, PAGE_LIBRARY
 
     # ---- cover url -----------------------------------------------------
-    def _cover_url(self, *candidates: str | None) -> str | None:
+    def _cover_url(self, *candidates: str | None, require_existing: bool = False) -> str | None:
+        """First candidate with an image suffix. Per-item payloads skip the existence check
+        (no stat per item on the UI thread); a missing file 404s in the scheme and the
+        frontend falls back to ``coverFallback`` / the placeholder."""
         for candidate in candidates:
             local = to_local_path(candidate)
             if not local:
@@ -700,11 +721,16 @@ class UiBridge(QObject):
             path = Path(local)
             if path.suffix.lower() not in {".webp", ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff"}:
                 continue
-            if not path.is_file():
+            if require_existing and not path.is_file():
                 continue
             self._allowed_images.add(os.path.normcase(os.path.normpath(local)))
             return "app://img/x?p=" + quote(local, safe="")
         return None
+
+    def _comic_cover_urls(self, thumbnail_path: str | None, cover_image_path: str | None) -> dict[str, Any]:
+        cover = self._cover_url(thumbnail_path, cover_image_path)
+        fallback = self._cover_url(cover_image_path)
+        return {"cover": cover, "coverFallback": fallback if fallback and fallback != cover else None}
 
     @staticmethod
     def _row_tags(row: dict[str, Any]) -> list[str]:
@@ -717,12 +743,12 @@ class UiBridge(QObject):
             tags = []
         return [str(t) for t in tags] if isinstance(tags, list) else []
 
-    def _book_payload(self, row: dict[str, Any]) -> dict[str, Any]:
+    def _book_payload(self, row: dict[str, Any], *, include_info: bool = False) -> dict[str, Any]:
         tags = self._row_tags(row)
         author = str(row.get("author") or "")
         publisher = str(row.get("publisher") or "")
         meta_parts = [p for p in [author, publisher] if p and p.lower() != "unknown"]
-        return {
+        payload = {
             "id": row.get("resource_id", ""),
             "title": row.get("title") or row.get("file_name") or "",
             "author": author,
@@ -735,26 +761,30 @@ class UiBridge(QObject):
             "cover": self._cover_url(row.get("thumbnail_path")),
             "coverImage": str(row.get("cover_image_path") or "") or None,
             "meta": " · ".join(meta_parts),
-            "info": str(row.get("info_text") or "") or "",
             "fileName": row.get("file_name") or "",
             "extension": row.get("extension") or "",
         }
+        if include_info:
+            payload["info"] = str(row.get("info_text") or "")
+        return payload
 
-    def _comic_payload(self, row: dict[str, Any]) -> dict[str, Any]:
+    def _comic_payload(self, row: dict[str, Any], *, include_info: bool = False) -> dict[str, Any]:
         count = int(row.get("image_count") or 0)
-        return {
+        payload = {
             "id": row.get("resource_id", ""),
             "title": row.get("title") or Path(str(row.get("path") or "")).name or "Comic",
             "author": "",
             "tags": self._row_tags(row),
             "path": row.get("path") or "",
             "type": "comic_folder",
-            "cover": self._cover_url(row.get("thumbnail_path"), row.get("cover_image_path")),
+            **self._comic_cover_urls(row.get("thumbnail_path"), row.get("cover_image_path")),
             "coverImage": str(row.get("cover_image_path") or ""),
             "meta": tr("comic.meta.images", "{count} images").format(count=count),
             "imageCount": count,
-            "info": str(row.get("info_text") or "") or "",
         }
+        if include_info:
+            payload["info"] = str(row.get("info_text") or "")
+        return payload
 
     def _comic_item_payload(self, item) -> dict[str, Any]:
         count = int(item.image_count or 0)
@@ -765,11 +795,10 @@ class UiBridge(QObject):
             "tags": list(item.tags or []),
             "path": item.path or "",
             "type": "comic_folder",
-            "cover": self._cover_url(item.thumbnail_path, item.cover_image_path),
+            **self._comic_cover_urls(item.thumbnail_path, item.cover_image_path),
             "coverImage": str(item.cover_image_path or ""),
             "meta": tr("comic.meta.images", "{count} images").format(count=count),
             "imageCount": count,
-            "info": item.info_text or "",
         }
 
     def _item_payload(self, item) -> dict[str, Any]:
@@ -788,7 +817,6 @@ class UiBridge(QObject):
             "cover": self._cover_url(item.thumbnail_path),
             "coverImage": str(item.cover_image_path or "") or None,
             "meta": " · ".join(meta_parts),
-            "info": item.info_text or "",
             "fileName": item.file_name or "",
             "extension": item.extension or "",
         }
@@ -889,7 +917,7 @@ class UiBridge(QObject):
             stats = card_stats.get(item_cid, {"count": 0, "covers": []})
             member_count = int(stats["count"])
             for candidate in stats["covers"]:
-                cover = self._cover_url(*candidate)
+                cover = self._cover_url(*candidate, require_existing=True)
                 if cover:
                     break
             items.append({
@@ -1045,17 +1073,20 @@ class UiBridge(QObject):
         self,
         recommendations_invalidated: bool = False,
         tag_catalog_invalidated: bool = False,
+        pages: Iterable[str] | None = None,
     ) -> None:
-        self.resourcesChanged.emit(
-            json.dumps(
-                {
-                    "pages": self._pages_payload(),
-                    "recommendationsInvalidated": bool(recommendations_invalidated),
-                    "tagCatalogInvalidated": bool(tag_catalog_invalidated),
-                },
-                ensure_ascii=False,
-            )
-        )
+        """Broadcast page payloads. With ``pages`` only those pages are sent and the
+        frontend merges them (``partial``); without it every NAV page is replaced."""
+        payload: dict[str, Any] = {
+            "recommendationsInvalidated": bool(recommendations_invalidated),
+            "tagCatalogInvalidated": bool(tag_catalog_invalidated),
+        }
+        if pages is None:
+            payload["pages"] = self._pages_payload()
+        else:
+            payload["pages"] = {page: self._page_resources(page) for page in dict.fromkeys(pages)}
+            payload["partial"] = True
+        self.resourcesChanged.emit(json.dumps(payload, ensure_ascii=False))
 
     def push_settings(self) -> None:
         self.settingsChanged.emit(json.dumps(self._settings_payload(), ensure_ascii=False))
@@ -1120,7 +1151,6 @@ class UiBridge(QObject):
             return json.dumps(self._page_resources(page), ensure_ascii=False)
         if emit_sort_event:
             self._emit_sort_event()
-        self.push_resources()
         return json.dumps(self._page_resources(page), ensure_ascii=False)
 
     # ---- detail --------------------------------------------------------
@@ -1134,7 +1164,7 @@ class UiBridge(QObject):
             row = self._find_comic_row(resource_id)
             if not row:
                 return None
-            payload = self._comic_payload(row)
+            payload = self._comic_payload(row, include_info=True)
             comic_id = self._repo.get_comic_int_id(resource_id)
             payload["comicCollections"] = (
                 [{"id": int(c.get("id")), "name": c.get("name")} for c in self._repo.get_collections_for_comic(comic_id)]
@@ -1146,7 +1176,7 @@ class UiBridge(QObject):
         row = self._find_book_row(resource_id)
         if not row:
             return None
-        payload = self._book_payload(row)
+        payload = self._book_payload(row, include_info=True)
         book_id = self._repo.get_book_int_id(resource_id)
         payload["bookCollections"] = (
             [{"id": int(c.get("id")), "name": c.get("name")} for c in self._repo.get_collections_for_book(book_id)]
@@ -1156,16 +1186,10 @@ class UiBridge(QObject):
         return payload
 
     def _find_book_row(self, resource_id: str) -> dict[str, Any] | None:
-        for row in self._repo.list_books(include_missing=None):
-            if str(row.get("resource_id")) == resource_id:
-                return row
-        return None
+        return self._repo.get_book_row_by_resource_id(resource_id)
 
     def _find_comic_row(self, resource_id: str) -> dict[str, Any] | None:
-        for row in self._repo.list_comics(include_missing=None):
-            if str(row.get("resource_id")) == resource_id:
-                return row
-        return None
+        return self._repo.get_comic_row_by_resource_id(resource_id)
 
     # ---- actions -------------------------------------------------------
     @Slot(str, str)
@@ -1250,7 +1274,7 @@ class UiBridge(QObject):
             else:
                 self._repo.add_comic_to_favorites(comic_id)
                 now_fav = True
-            self.push_resources()
+            self.push_resources(pages=_family_pages(page))
             return now_fav
         book_id = self._repo.get_book_int_id(resource_id)
         if book_id is None:
@@ -1261,7 +1285,7 @@ class UiBridge(QObject):
         else:
             self._repo.add_to_favorites(book_id)
             now_fav = True
-        self.push_resources()
+        self.push_resources(pages=_family_pages(page))
         return now_fav
 
     @Slot(result=str)
@@ -1342,7 +1366,7 @@ class UiBridge(QObject):
             return False
         if changed:
             self.reload_data()
-            self.push_resources(tag_catalog_invalidated=True)
+            self.push_resources(tag_catalog_invalidated=True, pages=_family_pages(page))
         return changed
 
     @Slot(str, str, str, result=bool)
@@ -1355,7 +1379,7 @@ class UiBridge(QObject):
             return False
         if changed:
             self.reload_data()
-            self.push_resources(tag_catalog_invalidated=True)
+            self.push_resources(tag_catalog_invalidated=True, pages=_family_pages(page))
         return changed
 
     @Slot(str, result=str)
@@ -1602,7 +1626,7 @@ class UiBridge(QObject):
             return
         self._repo.add_tag_to_book(book_id, tag.strip())
         self.reload_data()
-        self.push_resources(tag_catalog_invalidated=True)
+        self.push_resources(tag_catalog_invalidated=True, pages=BOOK_TABLE_PAGES)
 
     @Slot(str, str)
     def removeTag(self, resource_id: str, tag: str) -> None:
@@ -1611,14 +1635,15 @@ class UiBridge(QObject):
             return
         self._repo.remove_tag_from_book(book_id, tag)
         self.reload_data()
-        self.push_resources(tag_catalog_invalidated=True)
+        self.push_resources(tag_catalog_invalidated=True, pages=BOOK_TABLE_PAGES)
 
     @Slot(str, str, result=int)
     def createCollection(self, page: str, name: str) -> int:
         if not name.strip():
             return -1
-        cid = self._repo.create_collection(name.strip(), kind=_kind_for_page(page))
-        self.push_resources()
+        kind = _kind_for_page(page)
+        cid = self._repo.create_collection(name.strip(), kind=kind)
+        self.push_resources(pages=[COLLECTION_KIND_PAGES[kind]])
         return int(cid)
 
     @Slot(str, str, str, result=str)
@@ -1798,15 +1823,17 @@ class UiBridge(QObject):
     def renameCollection(self, collection_id: int, name: str) -> bool:
         if not name.strip():
             return False
+        kind = self._repo.get_collection_kind(int(collection_id))
         try:
             self._repo.rename_collection(int(collection_id), name.strip())
         except ValueError:
             return False
-        self.push_resources()
+        self.push_resources(pages=self._collection_push_pages(kind))
         return True
 
     @Slot(int, result=bool)
     def deleteCollection(self, collection_id: int) -> bool:
+        kind = self._repo.get_collection_kind(int(collection_id))
         try:
             self._repo.delete_collection(int(collection_id))
         except ValueError:
@@ -1815,17 +1842,13 @@ class UiBridge(QObject):
             if open_id == int(collection_id):
                 self._open_collection_by_page[page] = None
         self._refresh_comic_collection_vm()
-        self.push_resources()
+        self.push_resources(pages=self._collection_push_pages(kind))
         return True
 
     @Slot(str)
     def openFolder(self, resource_id: str) -> None:
-        row = self._find_book_row(resource_id)
-        if not row:
-            detail = self._detail_for(PAGE_COMIC, resource_id) or self._detail_for(PAGE_COMIC_COLLECTIONS, resource_id)
-            path = str((detail or {}).get("path") or "")
-        else:
-            path = str(row.get("path") or "")
+        row = self._find_book_row(resource_id) or self._find_comic_row(resource_id)
+        path = str((row or {}).get("path") or "")
         if not path:
             self.emit_toast(tr("open.failed_title", "Cannot open"), tr("open.failed_msg", "File or folder not found."), "warning")
             return
@@ -1883,7 +1906,13 @@ class UiBridge(QObject):
                 return
             self._repo.remove_book_from_collection(book_id, int(collection_id))
         self._refresh_comic_collection_vm()
-        self.push_resources()
+        self.push_resources(pages=self._collection_push_pages(kind))
+
+    @staticmethod
+    def _collection_push_pages(kind: str | None) -> list[str] | None:
+        """Collection page for a known kind; unknown kind falls back to a full push."""
+        page = COLLECTION_KIND_PAGES.get(normalize_collection_kind(kind)) if kind else None
+        return [page] if page else None
 
     # ---- settings ------------------------------------------------------
     @Slot(result=float)

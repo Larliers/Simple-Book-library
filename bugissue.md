@@ -2,9 +2,9 @@
 
 更新时间：2026-11-15
 
-修复基线：`main`（阶段 A 已提交；阶段 B 改动未提交）。
+修复基线：`main`（阶段 A 已提交；阶段 B、阶段 D 改动未提交，由用户手动 commit/push）。
 
-范围：2026-09-19 批次修复并归档 `BUG-6`、`BUG-8`、`BUG-9`；2026-09-27 新增标签目录滚动缺陷的修复记录；2026-11-15 全项目性能审查，修复 `DATA-1`（重扫清空书籍标签），并按「小于 5000 本、本地盘、4K 屏」新增 A～E 阶段条目、刷新既有条目行号；同日完成阶段 A、阶段 B（实测 4K 屏为 200% 系统缩放）。
+范围：2026-09-19 批次修复并归档 `BUG-6`、`BUG-8`、`BUG-9`；2026-09-27 新增标签目录滚动缺陷的修复记录；2026-11-15 全项目性能审查，修复 `DATA-1`（重扫清空书籍标签），并按「小于 5000 本、本地盘、4K 屏」新增 A～E 阶段条目、刷新既有条目行号；同日完成阶段 A、阶段 B（实测 4K 屏为 200% 系统缩放）、阶段 D（交互与刷新，另修复实机发现的 D-4）。
 详细证据：`Agent-rule/logs/evidence/2026-09-19-p1-bug-fixes.md`、`Agent-rule/logs/evidence/2026-11-15-performance-audit.md`
 
 > 2026-11-15 审查标注：新增条目多数为 `静态证据`（四路只读审查 + 主 Agent 抽查），未做 20k 级实测或 4K 真机截图；进入修复前需按各条验收条件补运行时证据。
@@ -41,48 +41,6 @@
 - 修复方向：先做贴近真实工作负载的基准，再选择 WAL、批量写或单写者队列；不要只为消除静态告警而改 PRAGMA。
 - 验收条件：记录 DELETE 与候选方案的锁错误率/吞吐；迁移、备份和退出流程通过；无新增 `-wal/-shm` 残留问题。
 
-#### [ ] 低-5：图书详情和打开文件夹每次全表物化并线性查找
-
-- 状态：`确认存在`
-- 来源：旧 `bugissue.md`。
-- 影响：大书库中 `getDetail` / `openFolder` 延迟随图书总量线性增长，并产生不必要的字典列表。
-- 当前代码路径：`src/bookhub/ui/web_bridge.py:1153-1163`（`_find_comic_row` 同样全表；调用方 `getDetail` 1141、`openFolder` 1818；2026-11-15 复核仍存在）。
-- 复现条件：Repository 返回 20,000 条图书，连续查找尾部资源 100 次。
-- 期望/实际：期望按 `resource_id` 单行索引查询；实际每次调用 `list_books()` 后 Python 遍历。
-- 验证命令：用 20,000 行假 Repository 调用 `_find_book_row` 100 次并计时/统计 `list_books` 调用。
-- 证据：100 次约 0.115 秒；算法稳定执行 2,000,000 次比较，真实 SQLite 物化成本尚未计入。
-- 根因：Repository 缺少/未使用按 `resource_id` 查询接口。
-- 修复方向：增加受索引支持的单行 Repository 查询，并让相关 Bridge 路径复用。
-- 验收条件：查询计划命中索引；20k 数据下耗时不随总行数线性增长；详情和打开文件夹行为不变。
-
-#### [ ] OPT-1：标签变更和合集增删改仍广播完整 `resourcesChanged`
-
-- 状态：`确认存在`
-- 来源：2026-09-12 标签管理日志；2026-09-15 Quick Add 收尾日志。
-- 影响：单条标签或合集元数据变化会重建全部页面 payload，可能造成无关页面重绘、滚动和选择状态抖动。
-- 当前代码路径：`src/bookhub/ui/web_bridge.py:1338-1353,1598-1616,1800,1813`；`push_resources` 1039-1053 每次序列化全部 `NAV_ITEMS` 页（2026-11-15 复核仍存在；`toggleFavorite` 1248/1259、`setPageSort` 1118 同样全量推送）。
-- 复现条件：分别添加标签、创建合集、重命名合集、删除合集，监听 `resourcesChanged`。
-- 期望/实际：期望定向更新受影响详情/目录；实际四种操作各触发一次完整 payload 广播。
-- 验证命令：临时 Repository + `UiBridge`，对四项操作分别连接信号计数并解析 payload。
-- 证据：四项计数均为 1；`push_resources()` 会序列化完整 `pages`。
-- 根因：历史上以全局刷新作为一致性通道；Quick Add 已有定向返回，但普通标签/合集 CRUD 尚未迁移。
-- 修复方向：复用 Quick Add 的定向回写 seam；保留兼容信号时仅发送失效范围，不携带全量页面。
-- 验收条件：四项操作不广播完整 pages；当前详情、合集页、标签页准确更新；滚动位置和选中项保持。
-
-#### [ ] OPT-2：标签范围切换存在双重失效/加载路径
-
-- 状态：`部分存在`
-- 来源：2026-09-12 标签管理日志。
-- 影响：位于标签页时，一次范围切换可能发起重复请求；`tagLoading` 全局互斥还可能让第二次加载被静默丢弃，行为依赖 QWebChannel 回调/信号时序。
-- 当前代码路径：`src/bookhub/ui/web/js/app.js:622-624,1036-1083,4277-4278`（2026-11-15 复核仍存在；`loadRandomRecommendations` 约 988 行使用同类布尔锁）。
-- 复现条件：在标签页切换任一资源范围；Bridge 回调中主动失效并加载，同时 `push_settings()` 触发 `settingsChanged` 再执行同样逻辑。
-- 期望/实际：期望一次用户操作只产生一次最新请求；实际存在两个触发源，静态路径明确，但本轮未稳定捕获两次 Bridge 调用。
-- 验证命令：在 Node 行为夹具中 mock `setTagManagerScopes/getTagCatalog/getTagResources` 并记录时序；分别让 callback 早于/晚于 `settingsChanged`。
-- 证据：两个处理器都调用 `invalidateTagManager(true)` + `loadCurrentTagPage()`；加载函数由单一 `State.tagLoading` 短路。
-- 根因：本地回调与全局设置同步同时拥有刷新职责，且请求锁不是按请求/页面隔离。
-- 修复方向：指定唯一刷新拥有者；采用 request id 取消旧请求，不用一个布尔值吞掉新状态。
-- 验收条件：每次范围切换恰好一次有效请求；快速连续切换以后一次为准；目录/详情两态都无永久 loading。
-
 ### P3
 
 #### [ ] 低-1：`_comic_page_payload` 是未使用实现
@@ -112,20 +70,6 @@
 - 根因：虚拟化优化把“几何未变”等同为“DOM 数据未变”。
 - 修复方向：加入可见 slice 的稳定签名/版本，或数据变化时显式清空 `lastKey`。
 - 验收条件：同几何数据替换后可见 DOM 更新；滚动性能无明显回退。
-
-#### [ ] OPT-3：添加任意根目录都会使标签目录失效
-
-- 状态：`确认存在`
-- 来源：2026-09-12 标签管理日志。
-- 影响：仅登记一个新根目录、尚未扫描出资源时，也会清空并重新请求标签页数据。
-- 当前代码路径：`src/bookhub/ui/web_window.py:450-451`；`remove_root` 483 同样（2026-11-15 复核仍存在）。
-- 复现条件：添加 Library/Comic/Text 根目录但关闭自动扫描，监听 `resourcesChanged.tagCatalogInvalidated`。
-- 期望/实际：期望只有标签数据实际变化时失效；实际添加根后固定发送 true。
-- 验证命令：临时 Repository 调用根目录添加路径，记录一次 push payload；再与完成扫描后的失效信号对比。
-- 证据：`add_root` 路径无条件调用 `push_resources(..., tag_catalog_invalidated=True)`。
-- 根因：根目录设置变化与资源标签数据变化共用同一宽泛失效策略。
-- 修复方向：添加根只推设置；扫描确有资源/标签变更后再失效标签目录。
-- 验收条件：关闭自动扫描时添加空根不触发标签请求；扫描完成后标签数据仍及时更新。
 
 ### 2026-11-15 性能审查新增（按阶段 A～E 分组）
 
@@ -180,26 +124,7 @@ A-1、A-3、A-4 与低-3 已于 2026-11-15 修复，A-2 经实验证伪，均见
 
 #### 阶段 D：交互与刷新
 
-##### [ ] D-1：资源推送负载过重：网格载荷带小说预览全文、逐项 `is_file`
-
-- 状态：`确认存在`（静态）
-- 当前代码路径：`web_bridge.py` `_cover_url` 690-701（UI 线程逐项 `Path.is_file()`）；网格 item 带 `info`（预览最长 4000 字，仅详情使用）。
-- 修复方向：网格 payload 去掉 `info`，详情走 `getDetail`；封面存在性交给 `app://` scheme 404。与 OPT-1 一起做。
-- 验收条件：同一书库 `resourcesChanged` JSON 体积显著下降；详情预览不受影响。
-
-##### [ ] D-2：搜索与建议节流不足
-
-- 状态：`确认存在`（静态）
-- 当前代码路径：`app.js` 约 5184-5192（搜索防抖 160ms；`updateSuggestions` 每键直调 Bridge）。
-- 修复方向：搜索 300ms、建议 120ms 防抖；建议框支持方向键选择。
-- 验收条件：连续输入时 Bridge 调用次数下降，最终结果正确。
-
-##### [ ] D-3：Toast 无上限；列表虚拟行高与真实行高不一致
-
-- 状态：`确认存在`（静态）
-- 当前代码路径：`showToast` 约 2765-2777；`TABLE_ROW_HEIGHT = 64`（约 1367）vs `.table { border-spacing: 0 8px }`。
-- 修复方向：Toast 最多 3 条并按 kind 着色、同文合并；行高以实测为准。
-- 验收条件：扫描期间 Toast 不堆叠；长列表快速滚动无错位空缝。
+> 低-5、OPT-1～OPT-3、D-1～D-3 与新发现的 D-4（重渲染丢滚动位置）已于 2026-11-15 修复，见第 3 节归档。
 
 #### 阶段 E：可维护性
 
@@ -229,6 +154,15 @@ A-1、A-3、A-4 与低-3 已于 2026-11-15 修复，A-2 经实验证伪，均见
 | B-4 缓冲过大且窗内封面 eager | `已修复` | 缓冲允许 1-6、默认 2；网格封面改 `lazy`（列表 `mini-cover` 保持 eager）。实测 4K 首屏 DOM 内 35 张封面均为 lazy。 |
 | B-5 卡片间距/选中描边设置不生效 | `已修复` | `applyCardStyleVars` 写入 `--card-gap`、`--cover-selected-width`、`--cover-selected-color`；网格度量读同一间距；颜色留空表示跟随皮肤（Glass 蓝、Vaporwave 青）。默认间距改 18、默认颜色改空。一次性迁移 `ui_defaults_migration_v1` 只改恰好等于旧默认的值（6 列→自动、缓冲 3→2、间距 14→18、`#8EA7C6`→空），回归测试覆盖只改旧默认与只跑一次。 |
 | B-6 Ctrl+滚轮缩放看不到百分比 | `已修复` | 用户补充需求。`devicePixelRatio` 变化时经 Bridge `getZoomFactor` 取值，右上角显示「xxx%」与「重置」约 2 秒；设置页外观卡片新增「页面缩放」行；`resetZoom` 设为 100% 并立即持久化；QtWebEngine 不自带 Ctrl+0，前端补上（`Ctrl+Digit0` 本就在保留键中）。真实 Ctrl+滚轮与 Ctrl+0 在 4K 屏实测通过。 |
+| 低-5 详情/打开文件夹全表查找 | `已修复` | Repository 新增 `get_book_row_by_resource_id` / `get_comic_row_by_resource_id`（与列表共用列清单和行转换），`_find_book_row`/`_find_comic_row` 改单行查询；`openFolder` 先查书再查漫画。`test_repository_single_row.py` 断言与列表记录一致、缺失行仍返回、`EXPLAIN QUERY PLAN` 命中索引。 |
+| OPT-1 标签/收藏/合集 CRUD 全量推送 | `已修复` | `push_resources(pages=...)` 只推受影响页并带 `partial: true`；资源族 library+collections、text_novel+novel_collections、comic+comic_collections。标签增删、收藏、旧标签接口、合集增/改/删/移出全部定向；`setPageSort` 不再推送；漫画重载设置只推漫画族。前端 `handleResourcesChanged` 合并部分页，当前页未被触及时只刷新详情/标签页/推荐。当前页被触及时用 `reconcileSelectionAfterPartialPush` 保留单选与多选，只剔除已离开页面的项。实机：一次标签增删推送约 125 KB（全量约 1.14 MB），滚动 1500 保持、单选与详情就地更新、Ctrl 多选 2 项保持。 |
+| D-1 推送载荷过重 | `已修复` | 网格/列表载荷去掉 `info`（仅 `getDetail` 带），封面 `is_file` 仅合集卡片保留，漫画给 `cover`+`coverFallback` 由前端 `onerror` 回退一次。实机全量载荷由约 3.73 MB 降到约 1.14 MB（约 -70%）。 |
+| OPT-2 标签范围切换双重加载 | `已修复` | 刷新唯一拥有者改为 `handleSettingsChanged`，`setTagManagerScope` 回调只处理失败提示；`loadTagCatalog/loadTagResources(force)` 在强制刷新时不被 `tagLoading` 吞掉，以 request id 丢弃旧回调。Node 夹具覆盖回调早于/晚于信号与快速连切；实机每次切换恰好 1 次 `getTagCatalog`。 |
+| OPT-3 添加根目录使标签目录失效 | `已修复` | `add_root` 只发 `recommendations_invalidated`，标签目录在扫描写入后由扫描完成推送失效；`remove_root` 会删资源，保持失效。回归测试覆盖两路。 |
+| D-2 搜索与建议节流 | `已修复` | 搜索 300ms、建议 120ms 防抖；建议框方向键高亮（`.suggestion-row.active`，双皮肤）、Enter 选中高亮项或立即提交搜索、Esc 关闭；输入法组字期间忽略。实机连续 3 键只 1 次建议请求（聚焦本身另发 1 次，为既有行为），Enter 提交得 16 条、清空后恢复 220 条。 |
+| D-3 Toast 堆叠；列表行高不符 | `已修复` | Toast 最多 3 条、同 kind+标题+正文合并为「×N」、按 success/warning/error 着色。列表改 `table-layout: fixed` + 单元格单行省略（`title` 悬浮全文），虚拟行距以首两行实测为准并按皮肤/有无封面缓存。实机 Glass/Vaporwave 书籍列表行距 74、小说 50，行高单一。 |
+| D-4 页面重渲染后滚动归零 | `已修复` | 本轮实机发现、阶段 D 之前即存在：`renderPage` 先清空内容区使 `scrollTop` 被夹到 0，`attachVirtualWindow` 在占位高度确定前恢复，再次被夹为 0，随后 rAF 把 0 写回 `State.scrollPos`。改为恢复前先同步一次撑开占位。影响所有同页重渲染（定向推送、网格设置变更、切换列表/网格）。Node 回归 + 实机 1500 保持。 |
+| 附带：网格设置即时重排、缩放提示位置 | `已修复` | 列数/间距/缓冲改动后当前网格页立即重排并保持滚动；缩放百分比提示移到底部居中，避免遮挡右上角按钮（实机水平居中、距底 24px）。 |
 | 低-3 `saveTextRules` 忙时返回 `scanned=true` | `已修复` | `start_scan` 返回是否真正启动，Bridge 使用该值；新增 `test_save_text_rules_reports_whether_scan_started`（拒绝/接受两路）。注：前端当前不读取 `scanned` 字段，无用户可见变化。 |
 | DATA-1 重扫清空书籍手动标签并重置阅读状态 | `已修复` | 2026-11-15：书籍标签仅存 `tags_json`，扫描 `_build_payload` 固定带 `tags_json=[]`/`status=UNREAD`，文件被修改或缩略图缺失触发重处理时 `upsert_book` 覆盖。修复为扫描载荷不再携带两字段，`upsert_book` 在字段缺省时同连接内保留旧值。对照脚本：旧载荷后标签为 `[]`、新载荷保留；新增 `test_reprocess_keeps_manual_tags_and_status`（mtime 变化 / 缩略图缺失两路）通过，全量 360 passed / 72 subtests。 |
 | UI-TAG-SCROLL-1 标签目录返回后丢失滚动位置 | `已修复` | 目录与详情原来共用 `tag_manager` 滚动状态，详情加载和返回清零且目录不恢复。Node 回归修复前 `undefined !== 600`、修复后通过；临时书库 Qt WebEngine 中 Glass/Vaporwave 的返回按钮、后退快捷键、侧栏切页、排序复位和目录变空均通过。 |
@@ -302,6 +236,7 @@ A-1、A-3、A-4 与低-3 已于 2026-11-15 修复，A-2 经实验证伪，均见
 
 ## 6. 当前验证基线
 
+- 2026-11-15 阶段 D 后全量 Python：`374 passed, 74 subtests passed`（含新增 `test_interaction_refresh.js`、`test_repository_single_row.py`）；真实书库 CDP 实测，测试标签已删除且库内零残留，偏好 55 项与快照一致。
 - 2026-11-15 阶段 B 后全量 Python：`367 passed, 74 subtests passed`（含 8 组 Node 前端行为脚本）；4K 200% 与 2560 100% 真机 CDP 实测。
 - 2026-11-15 阶段 A 后全量 Python：`364 passed, 74 subtests passed`。
 - 2026-11-15 DATA-1 后全量 Python：`360 passed, 72 subtests passed`。
@@ -317,7 +252,7 @@ A-1、A-3、A-4 与低-3 已于 2026-11-15 修复，A-2 经实验证伪，均见
 
 1. 阶段 A：已完成（2026-11-15）；剩余 A-5 可随阶段 C 扫描改造一并处理。
 2. 阶段 B：已完成（2026-11-15，含新增 B-6）；若日后需要 200% 下更大且清晰的封面，再单独评估 2 倍缩略图与全量重建。
-3. 阶段 D：低-5、OPT-1 + D-1（定向推送）、OPT-2、OPT-3、D-2、D-3。
+3. 阶段 D：已完成（2026-11-15，含 D-4 滚动归零与网格设置即时重排、缩放提示位置）。
 4. 阶段 C：C-2、C-3（低风险跳过读盘）→ C-1 + BUG-7（批量写与 WAL，需基准）→ C-4。
 5. 阶段 E：低-1、低-4、E-1 随相关阶段顺带清理；E-2 不单独立项。
 6. 暂缓：PRODUCT-3。

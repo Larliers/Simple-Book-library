@@ -44,6 +44,7 @@ const State = {
   shortcutCaptureAction: "",
   searchRequestId: 0,
   suggestionRequestId: 0,
+  suggestionActive: -1,
   _scanRunning: false,
   _taskKind: "scan",
   collectionRules: { summaries: [], selectedId: 0, query: "", loading: false, loaded: false },
@@ -526,39 +527,74 @@ function initChannel() {
   });
 }
 
+// `partial` pushes carry only the pages a change can affect; they are merged so other
+// pages keep their cached payloads, and an untouched current page is not re-rendered.
+function handleResourcesChanged(json) {
+  const data = safeParse(json);
+  if (!data || !data.pages) return;
+  const partial = !!data.partial;
+  const currentTouched = !partial || Object.prototype.hasOwnProperty.call(data.pages, State.currentPage);
+  if (partial) Object.assign(State.pages, data.pages);
+  else State.pages = data.pages;
+  if (data.recommendationsInvalidated) invalidateRandomRecommendations(true);
+  if (data.tagCatalogInvalidated) invalidateTagManager(true);
+  if (!currentTouched) {
+    if (State.currentPage === TAG_MANAGER_PAGE && data.tagCatalogInvalidated) loadCurrentTagPage();
+    else if (State.currentPage === RANDOM_RECOMMENDATIONS_PAGE && data.recommendationsInvalidated) {
+      renderDetailEmpty();
+      loadRandomRecommendations();
+    } else if (State.currentPage !== "settings") refreshDetailIfSelected();
+    return;
+  }
+  let selectionCleared = false;
+  if (partial && (State.pages[State.currentPage] || {}).mode !== "collections") {
+    selectionCleared = reconcileSelectionAfterPartialPush();
+  } else {
+    const hadBatchSelection = selectedResourceRefs().length > 0;
+    resetResourceSelectionScope();
+    selectionCleared = clearInvalidCurrentSelectionAfterResourceChange() || hadBatchSelection;
+    if (selectionCleared) renderDetailEmpty();
+  }
+  if (State.currentPage === RANDOM_RECOMMENDATIONS_PAGE) {
+    if (data.recommendationsInvalidated) {
+      renderDetailEmpty();
+      loadRandomRecommendations();
+    } else {
+      scheduleRenderPage();
+      if (!selectionCleared) refreshDetailIfSelected();
+    }
+  } else if (State.currentPage === TAG_MANAGER_PAGE) {
+    if (data.tagCatalogInvalidated) loadCurrentTagPage();
+    else scheduleRenderPage();
+  } else if (State.currentPage !== "settings") {
+    scheduleRenderPage();
+    if (!selectionCleared) refreshDetailIfSelected();
+  }
+}
+
+// A user edit (tag, favorite, collection) keeps the selection; only refs that left the page drop
+// out. Returns true when the caller must not refresh the single-item detail.
+function reconcileSelectionAfterPartialPush() {
+  const page = State.currentPage;
+  const data = State.pages[page] || {};
+  const hadRefs = selectedResourceRefs().length > 0;
+  const refs = configureResourceSelection(page, data, (data.items || []).map((item) => resourceRefForPage(page, item)));
+  if (refs.length > 1) {
+    renderBatchSelectionPanel(refs);
+    return true;
+  }
+  if (hadRefs && !refs.length) {
+    delete State.selected[page];
+    renderDetailEmpty();
+    showShortcutNotice("shortcut.selection_stale");
+    return true;
+  }
+  return clearInvalidCurrentSelectionAfterResourceChange();
+}
+
 function wireSignals() {
   const b = State.bridge;
-  b.resourcesChanged.connect((json) => {
-    const data = safeParse(json);
-    if (data && data.pages) {
-      State.pages = data.pages;
-      const hadBatchSelection = selectedResourceRefs().length > 0;
-      resetResourceSelectionScope();
-      const selectionCleared = clearInvalidCurrentSelectionAfterResourceChange() || hadBatchSelection;
-      if (selectionCleared) renderDetailEmpty();
-      if (data.recommendationsInvalidated) {
-        invalidateRandomRecommendations(true);
-      }
-      if (data.tagCatalogInvalidated) {
-        invalidateTagManager(true);
-      }
-      if (State.currentPage === RANDOM_RECOMMENDATIONS_PAGE) {
-        if (data.recommendationsInvalidated) {
-          renderDetailEmpty();
-          loadRandomRecommendations();
-        } else {
-          scheduleRenderPage();
-          if (!selectionCleared) refreshDetailIfSelected();
-        }
-      } else if (State.currentPage === TAG_MANAGER_PAGE) {
-        if (data.tagCatalogInvalidated) loadCurrentTagPage();
-        else scheduleRenderPage();
-      } else if (State.currentPage !== "settings") {
-        scheduleRenderPage();
-        if (!selectionCleared) refreshDetailIfSelected();
-      }
-    }
-  });
+  b.resourcesChanged.connect(handleResourcesChanged);
   b.toast.connect((json) => { const d = safeParse(json); if (d) showToast(d.title, d.message, d.kind); });
   b.scanProgress.connect((json) => { const d = safeParse(json); if (d) updateScanProgress(d); });
   b.scanState.connect((json) => { const d = safeParse(json); if (d) updateScanState(d); });
@@ -593,6 +629,10 @@ function wireSignals() {
 
 function safeParse(json) { try { return JSON.parse(json); } catch (e) { return null; } }
 
+// Virtual grids only re-measure on scroll/resize; these settings need a fresh mount.
+const GRID_LAYOUT_SETTING_KEYS = ["gridColumns", "cardSpacing", "viewportBufferScreens"];
+const NON_GRID_PAGES = new Set(["settings", "tag_manager", "random_recommendations"]);
+
 async function handleSettingsChanged(json) {
   const d = safeParse(json);
   if (!d) return;
@@ -608,8 +648,13 @@ async function handleSettingsChanged(json) {
   delete nextWithoutSkin.uiSkin;
   const changedBeyondSkin = JSON.stringify(previousWithoutSkin) !== JSON.stringify(nextWithoutSkin);
   const skinChanged = Boolean(d.uiSkin) && normalizeUiSkin(d.uiSkin) !== State.uiSkin;
+  const gridLayoutChanged = GRID_LAYOUT_SETTING_KEYS.some((key) => previousSettings[key] !== d[key]);
   State.settings = d;
   applyCardStyleVars();
+  if (gridLayoutChanged && !NON_GRID_PAGES.has(State.currentPage)) {
+    savePageScroll(State.currentPage);
+    scheduleRenderPage();
+  }
   const itemCountChanged = previousItemCount !== getRecommendationItemsPerCategory(d);
   const columnCountChanged = previousColumnCount !== getRecommendationColumnsPerCategory(d);
   if (itemCountChanged) {
@@ -1058,12 +1103,14 @@ function invalidateTagManager(preserveDetailTag) {
 }
 
 function loadCurrentTagPage() {
-  if (State.tagDetail && State.tagDetail.tag) loadTagResources(State.tagDetail.tag);
+  if (State.tagDetail && State.tagDetail.tag) loadTagResources(State.tagDetail.tag, true);
   else loadTagCatalog(true);
 }
 
+// `force` supersedes an in-flight request (its callback is dropped by tagRequestId);
+// without it a second call while loading is ignored.
 function loadTagCatalog(force) {
-  if (!State.bridge || State.tagLoading) return;
+  if (!State.bridge || (State.tagLoading && !force)) return;
   if (!force && State.tagCatalog && !State.tagDetail) {
     if (State.currentPage === TAG_MANAGER_PAGE) scheduleRenderPage();
     return;
@@ -1088,8 +1135,8 @@ function loadTagCatalog(force) {
   });
 }
 
-function loadTagResources(tag) {
-  if (!State.bridge || State.tagLoading) return;
+function loadTagResources(tag, force) {
+  if (!State.bridge || (State.tagLoading && !force)) return;
   const normalizedTag = String(tag || "").trim();
   if (!normalizedTag) return;
   State.tagLoading = true;
@@ -1395,7 +1442,17 @@ function visibleIndexRange(scrollTop, viewH, itemCount, cols, rowH, bufferScreen
   return { start, end, totalRows, topPad, bottomPad };
 }
 
-const TABLE_ROW_HEIGHT = 64;
+// List rows are single-line (CSS nowrap), so every row in one table has the same stride:
+// row height + border-spacing. It is measured from rendered rows; 74 is the cover-row estimate.
+const TABLE_ROW_STRIDE_FALLBACK = 74;
+const tableRowStrideCache = {};
+
+function measureTableRowStride(tbody) {
+  const rows = Array.from((tbody && tbody.children) || []);
+  if (rows.length < 2 || typeof rows[0].getBoundingClientRect !== "function") return 0;
+  const stride = rows[1].getBoundingClientRect().top - rows[0].getBoundingClientRect().top;
+  return stride > 0 ? stride : 0;
+}
 
 function teardownVirtualWindow(area) {
   if (area && area._virtCleanup) {
@@ -1427,7 +1484,11 @@ function attachVirtualWindow(area, gen, page, syncFn) {
     ro.observe(area);
   }
   const saved = Number(State.scrollPos[page] || 0);
-  if (saved > 0) area.scrollTop = saved;
+  if (saved > 0) {
+    // The area was just emptied, so scrollTop would clamp to 0; one sync sizes the spacers first.
+    syncFn();
+    area.scrollTop = saved;
+  }
   schedule();
   return () => {
     area.removeEventListener("scroll", onScroll);
@@ -1696,13 +1757,13 @@ function renderTable(area, items, page, pageSort) {
     ["tags", t("detail.tags", "Tags")],
     [page === "text_novel" ? "series" : "path", page === "text_novel" ? t("detail.series", "Series") : t("detail.path", "Path")],
   ];
-  if (showCoverColumn) htr.appendChild(elem("th", null, t("detail.cover", "Cover")));
+  if (showCoverColumn) htr.appendChild(elem("th", "col-cover", t("detail.cover", "Cover")));
   headers.forEach(([field, label]) => {
     if (!sortableBookList) {
-      htr.appendChild(elem("th", null, label));
+      htr.appendChild(elem("th", "col-" + field, label));
       return;
     }
-    const th = elem("th", "sortable-column-header");
+    const th = elem("th", "sortable-column-header col-" + field);
     const currentSort = String(pageSort || (page === "library" ? "title_asc" : "file_mtime_desc"));
     const ascending = currentSort === `${field}_asc`;
     const descending = currentSort === `${field}_desc`;
@@ -1730,12 +1791,25 @@ function renderTable(area, items, page, pageSort) {
   area.appendChild(table);
   area.appendChild(bottomSpacer);
   let lastKey = "";
+  const strideKey = (State.uiSkin || "") + "|" + (showCoverColumn ? "cover" : "text");
+  let rowStride = tableRowStrideCache[strideKey] || TABLE_ROW_STRIDE_FALLBACK;
 
   const sync = () => {
     if (gen !== State.renderGen) return;
+    renderRows();
+    const measured = measureTableRowStride(tbody);
+    if (measured && Math.abs(measured - rowStride) > 0.5) {
+      rowStride = measured;
+      tableRowStrideCache[strideKey] = measured;
+      lastKey = "";
+      renderRows();
+    }
+  };
+
+  const renderRows = () => {
     const range = visibleIndexRange(
       area.scrollTop, area.clientHeight, items.length,
-      1, TABLE_ROW_HEIGHT, getBufferScreens()
+      1, rowStride, getBufferScreens()
     );
     const key = [range.start, range.end, range.topPad, range.bottomPad].join(":");
     if (key === lastKey) return;
@@ -1754,14 +1828,21 @@ function renderTable(area, items, page, pageSort) {
       tr.setAttribute("aria-label", item.title || "");
       applyResourceSelectionState(tr, ref);
       if (showCoverColumn) {
-        const coverTd = elem("td");
-        if (item.cover) coverTd.appendChild(buildCover(item, "mini-cover"));
+        const coverTd = elem("td", "col-cover");
+        coverTd.appendChild(buildCover(item, "mini-cover"));
         tr.appendChild(coverTd);
       }
-      tr.appendChild(elem("td", null, item.title));
-      tr.appendChild(elem("td", null, item.author || ""));
-      tr.appendChild(elem("td", null, (item.tags || []).join(", ")));
-      tr.appendChild(elem("td", null, page === "text_novel" ? (item.series || "") : (item.path || "")));
+      const textCell = (field, text) => {
+        const td = elem("td", "col-" + field, text);
+        if (text) td.title = text;
+        return td;
+      };
+      tr.appendChild(textCell("title", item.title || ""));
+      tr.appendChild(textCell("author", item.author || ""));
+      tr.appendChild(textCell("tags", (item.tags || []).join(", ")));
+      tr.appendChild(page === "text_novel"
+        ? textCell("series", item.series || "")
+        : textCell("path", item.path || ""));
       tr.addEventListener("click", (event) => handleResourceSelection(ref, event));
       tr.addEventListener("keydown", (event) => handleResourceSelectionKeydown(ref, event));
       tr.addEventListener("dblclick", () => State.bridge.openResource(page, item.id));
@@ -1812,13 +1893,23 @@ function buildCover(item, cls) {
     // Grid covers stay lazy: the virtual window keeps buffer rows in the DOM, Chromium only decodes near-view ones.
     img.loading = cls === "mini-cover" ? "eager" : "lazy";
     img.src = item.cover;
-    img.onerror = () => { img.replaceWith(buildCoverFallback(item, cls)); };
+    let triedFallback = false;
+    img.onerror = () => {
+      if (item.coverFallback && !triedFallback) {
+        triedFallback = true;
+        img.src = item.coverFallback;
+        return;
+      }
+      img.replaceWith(buildCoverFallback(item, cls));
+    };
     return img;
   }
   return buildCoverFallback(item, cls);
 }
 
 function buildCoverFallback(item, cls) {
+  // Same 30x44 box as a real list thumbnail so list rows keep one uniform height.
+  if (cls === "mini-cover") return elem("span", "mini-cover mini-cover-empty");
   const box = elem("div", cls === "cover" ? "cover-fallback" : "detail-cover-fallback");
   box.appendChild(elem("span", null, item.title || ""));
   return box;
@@ -2799,19 +2890,56 @@ document.addEventListener("contextmenu", (e) => {
 }, true);
 
 /* ---------- toasts ---------- */
+const TOAST_MAX_VISIBLE = 3;
+const TOAST_VISIBLE_MS = 5200;
+const TOAST_LEAVE_MS = 240;
+const TOAST_KINDS = new Set(["info", "success", "warning", "error"]);
+
+function dismissToast(toast) {
+  if (toast._leaving) return;
+  toast._leaving = true;
+  if (toast._timer) clearTimeout(toast._timer);
+  toast.classList.add("leaving");
+  setTimeout(() => toast.remove(), TOAST_LEAVE_MS);
+}
+
+function armToastTimer(toast) {
+  if (toast._timer) clearTimeout(toast._timer);
+  toast._timer = setTimeout(() => dismissToast(toast), TOAST_VISIBLE_MS);
+}
+
+// Identical toasts collapse into one with an "xN" counter; at most TOAST_MAX_VISIBLE stay on
+// screen, the oldest starts leaving when a new one arrives.
 function showToast(title, message, kind) {
   const stack = $("toastStack");
-  const toast = elem("div", "toast");
+  const toastKind = TOAST_KINDS.has(kind) ? kind : "info";
+  const key = [toastKind, title || "", message || ""].join("\n");
+  const live = Array.from(stack.children || []).filter((node) => !node._leaving);
+  const same = live.find((node) => node._toastKey === key);
+  if (same) {
+    same._count += 1;
+    if (!same._countNode) {
+      same._countNode = elem("span", "toast-count");
+      same._titleNode.appendChild(same._countNode);
+    }
+    same._countNode.textContent = "×" + same._count;
+    armToastTimer(same);
+    return same;
+  }
+  const toast = elem("div", "toast toast-" + toastKind);
+  toast._toastKey = key;
+  toast._count = 1;
   toast.appendChild(elem("span", "toast-dot"));
   const body = elem("div", "toast-body");
-  body.appendChild(elem("strong", null, title || ""));
+  toast._titleNode = elem("strong", null, title || "");
+  body.appendChild(toast._titleNode);
   if (message) body.appendChild(elem("div", "toast-msg", message));
   toast.appendChild(body);
   stack.appendChild(toast);
-  setTimeout(() => {
-    toast.classList.add("leaving");
-    setTimeout(() => toast.remove(), 240);
-  }, 5200);
+  live.push(toast);
+  while (live.length > TOAST_MAX_VISIBLE) dismissToast(live.shift());
+  armToastTimer(toast);
+  return toast;
 }
 
 /* ---------- scan progress ---------- */
@@ -4308,11 +4436,9 @@ function setTagManagerScope(scope, checked) {
         "warning"
       );
       if (State.currentPage === "settings") renderSettings();
-      return;
     }
-    State.settings.tagManagerScopes = result.scopes;
-    invalidateTagManager(true);
-    if (State.currentPage === TAG_MANAGER_PAGE) loadCurrentTagPage();
+    // On success the bridge emits settingsChanged; handleSettingsChanged owns the
+    // scope update and the single tag refresh, whichever order the two arrive in.
   });
   return true;
 }
@@ -5206,11 +5332,27 @@ function startThemeEngine() {
 }
 
 /* ---------- top bar interactions ---------- */
+const SEARCH_DEBOUNCE_MS = 300;
+const SUGGESTION_DEBOUNCE_MS = 120;
 let searchDebounce = null;
+let suggestionDebounce = null;
 
 function cancelPendingSearch() {
   if (searchDebounce) clearTimeout(searchDebounce);
   searchDebounce = null;
+}
+
+function cancelPendingSuggestions() {
+  if (suggestionDebounce) clearTimeout(suggestionDebounce);
+  suggestionDebounce = null;
+}
+
+function scheduleSuggestions() {
+  cancelPendingSuggestions();
+  suggestionDebounce = setTimeout(() => {
+    suggestionDebounce = null;
+    updateSuggestions();
+  }, SUGGESTION_DEBOUNCE_MS);
 }
 
 function focusCurrentSearch() {
@@ -5241,9 +5383,10 @@ function initTopbar() {
     searchDebounce = setTimeout(() => {
       searchDebounce = null;
       commitSearch();
-    }, 160);
-    updateSuggestions();
+    }, SEARCH_DEBOUNCE_MS);
+    scheduleSuggestions();
   });
+  input.addEventListener("keydown", handleSearchKeydown);
   input.addEventListener("focus", updateSuggestions);
   document.addEventListener("click", (e) => {
     if (!$("suggestions").contains(e.target) && e.target !== input) closeSuggestions();
@@ -5298,17 +5441,20 @@ function updateSuggestions() {
     const items = safeParse(json) || [];
     const box = $("suggestions");
     clear(box);
+    State.suggestionActive = -1;
     if (!items.length) { closeSuggestions(); return; }
     items.forEach((s) => {
       const row = elem("div", "suggestion-row");
       row.appendChild(elem("span", "suggestion-kind", s.group));
       row.appendChild(elem("span", "suggestion-text", s.label + (s.description ? " — " + s.description : "")));
-      row.addEventListener("click", () => {
+      row._selectSuggestion = () => {
+        cancelPendingSearch();
         $("searchInput").value = s.query_value;
         saveSearchQueryForPage(State.currentPage, s.query_value);
         commitSearch();
         closeSuggestions();
-      });
+      };
+      row.addEventListener("click", row._selectSuggestion);
       box.appendChild(row);
     });
     box.classList.add("open");
@@ -5316,8 +5462,54 @@ function updateSuggestions() {
 }
 
 function closeSuggestions() {
+  cancelPendingSuggestions();
   State.suggestionRequestId += 1;
+  State.suggestionActive = -1;
   $("suggestions").classList.remove("open");
+}
+
+function openSuggestionRows() {
+  const box = $("suggestions");
+  if (!box || !box.classList.contains("open")) return [];
+  return Array.from(box.children || []);
+}
+
+function moveSuggestionHighlight(step) {
+  const rows = openSuggestionRows();
+  if (!rows.length) return false;
+  const next = Math.max(0, Math.min(rows.length - 1, State.suggestionActive + step));
+  rows.forEach((row, index) => row.classList.toggle("active", index === next));
+  State.suggestionActive = next;
+  if (typeof rows[next].scrollIntoView === "function") rows[next].scrollIntoView({ block: "nearest" });
+  return true;
+}
+
+function handleSearchKeydown(event) {
+  // Enter while an IME is composing confirms the candidate, not the search.
+  if (event.isComposing || event.keyCode === 229) return false;
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    if (!moveSuggestionHighlight(event.key === "ArrowDown" ? 1 : -1)) return false;
+    event.preventDefault();
+    return true;
+  }
+  if (event.key === "Enter") {
+    event.preventDefault();
+    const row = openSuggestionRows()[State.suggestionActive];
+    if (row && row._selectSuggestion) {
+      row._selectSuggestion();
+      return true;
+    }
+    cancelPendingSearch();
+    closeSuggestions();
+    commitSearch();
+    return true;
+  }
+  if (event.key === "Escape" && openSuggestionRows().length) {
+    event.preventDefault();
+    closeSuggestions();
+    return true;
+  }
+  return false;
 }
 
 /* ---------- zoom indicator ---------- */
