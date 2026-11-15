@@ -2098,8 +2098,7 @@ class UiBridge(QObject):
         self.push_settings()
         scanned = False
         if self._repo.get_auto_scan_on_path_change() and self._host is not None:
-            self._host.start_scan("text")
-            scanned = True
+            scanned = bool(self._host.start_scan("text"))
         self.emit_toast(
             tr("text.rules.saved_title", "Text Rules saved"),
             tr("text.rules.saved_msg", "Rules updated for this folder."),

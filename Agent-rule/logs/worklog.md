@@ -893,3 +893,21 @@
 
 ### 风险
 - 已被旧版本清空的书籍标签无法恢复；审查新增条目多为静态证据，修复前需补运行时验证。
+
+---
+
+## 2026-11-15 - 阶段 A 缺陷修复（最小改动版）
+
+### 任务
+按 karpathy 原则修复审查阶段 A：缺失清理 IO 错误、合集查询吞错、任务互斥、更新检查线程泄漏、关窗协作取消、saveTextRules 返回值。
+
+### 实现内容
+- `scanner._source_missing` 替换缺失清理的 `exists()`；合集查询收窄为 `sqlite3.Error` 并记日志，删除 `get_favorite_books`。
+- `web_window._reject_if_busy`、`start_scan` 返回 bool、`closeEvent`；`TaskCancelled` 经 worker 进度回调传播；漫画线程池 `cancel_futures`；`UpdateCheckWorker.result_ready` + `deleteLater`。
+- A-2 经实验证伪关闭；新增 A-5 记录未处理的子目录遍历失败保护过宽问题。
+
+### 验证结果
+- 全量 Python 364 passed / 74 subtests passed；真实 ScanWorker 中断实测 0.00s 停止且不写报告。
+
+### 风险
+- 单个文件内部的长操作不可中断；四个 worker 逐个最多等 5 秒；未做真实窗口关闭的 GUI 验证。

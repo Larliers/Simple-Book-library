@@ -64,6 +64,10 @@ TEXT_ENCODING_PREFERENCES = {
 }
 
 
+class TaskCancelled(Exception):
+    """Raised from a progress callback to stop a background task between files."""
+
+
 @dataclass(slots=True)
 class ParsedMetadata:
     title: str | None = None

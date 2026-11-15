@@ -14,7 +14,7 @@ if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
 from bookhub.library.metadata import compute_fingerprints
-from bookhub.library.models import LibraryScanRoot, ParsedMetadata, ScanRequest
+from bookhub.library.models import LibraryScanRoot, ParsedMetadata, ScanRequest, TaskCancelled
 from bookhub.library.preview_paths import uri_to_path
 from bookhub.library.repository import LibraryRepository
 from bookhub.library.scanner import scan_roots
@@ -171,6 +171,29 @@ class LibraryScanIncrementalTests(unittest.TestCase):
                     status = conn.execute("SELECT status FROM books WHERE id = ?", (row["id"],)).fetchone()[0]
                 self.assertEqual(repository.get_book_tags(row["id"]), ["收藏"])
                 self.assertEqual(status, "READING")
+
+    def test_cancel_from_progress_stops_between_files_and_skips_cleanup(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            root = base / "books"
+            root.mkdir(parents=True, exist_ok=True)
+            for name in ("one.pdf", "two.pdf", "three.pdf"):
+                _write_mock_pdf(root / name)
+            repository = LibraryRepository(base / "library.db", base / "scan_report.json")
+            gone = root / "gone.pdf"
+            repository.upsert_book({"path": repository.normalize_path(gone), "file_name": "gone.pdf",
+                                    "extension": ".pdf", "title": "Gone", "resource_type": "pdf"})
+            request = ScanRequest(roots=[LibraryScanRoot(path=str(root))], scan_depth=2, hash_strategy="size_mtime")
+
+            def cancel_immediately(*_args) -> None:
+                raise TaskCancelled()
+
+            with _patched_library_scan(ParsedMetadata(title="X")), self.assertRaises(TaskCancelled):
+                scan_roots(repository, request, progress_cb=cancel_immediately)
+
+            names = sorted(row["file_name"] for row in repository.list_books(include_missing=None))
+            self.assertEqual(len(names), 2)
+            self.assertIn("gone.pdf", names)
 
     def test_upsert_preserves_uncomputed_fingerprints(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:

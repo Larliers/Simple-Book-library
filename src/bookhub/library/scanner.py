@@ -17,6 +17,7 @@ import os
 import re
 import shutil
 from pathlib import Path
+from stat import S_ISDIR, S_ISREG
 from typing import Any, Callable
 
 from PIL import Image
@@ -221,6 +222,22 @@ def _log_missing_entry(*, resource_type: str, title: str, path_value: str, reaso
     )
 
 
+def _source_missing(path: Path, kind: str) -> bool:
+    """True only when the source is really gone; other IO errors keep the record."""
+    try:
+        st = path.stat()
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except OSError as exc:
+        append_scan_log(f"missing_check_skipped | path={path} | error={exc}")
+        return False
+    if kind == "dir":
+        return not S_ISDIR(st.st_mode)
+    if kind == "file":
+        return not S_ISREG(st.st_mode)
+    return False
+
+
 def _remove_missing_books_in_scope(
     repository: LibraryRepository,
     roots: list[str],
@@ -240,17 +257,9 @@ def _remove_missing_books_in_scope(
             continue
         if protected_roots and repository._path_in_roots(path_value, protected_roots):
             continue
-        source = Path(path_value)
         extension = str(record.get("extension") or "").lower()
-        source_is_available = (
-            source.exists()
-            and (
-                source.is_dir()
-                if extension == IMAGE_FOLDER_BOOK_EXTENSION
-                else source.is_file()
-            )
-        )
-        if source_is_available:
+        kind = "dir" if extension == IMAGE_FOLDER_BOOK_EXTENSION else "file"
+        if not _source_missing(Path(path_value), kind):
             continue
         book_id = repository.get_book_int_id(str(record.get("resource_id") or ""))
         if book_id is None:
@@ -281,8 +290,7 @@ def _remove_missing_comics_in_scope(repository: LibraryRepository, roots: list[s
         if not path_value:
             continue
         source = Path(path_value)
-        # Folder comics require a directory; CBZ archives require a file.
-        if source.exists() and (source.is_dir() or source.is_file()):
+        if not _source_missing(source, "any"):
             continue
         comic_id = repository.get_comic_int_id(str(record.get("resource_id") or ""))
         if comic_id is None:

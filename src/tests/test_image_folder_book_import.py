@@ -308,7 +308,7 @@ class ImageFolderBookImportTests(unittest.TestCase):
             result = scan_roots(repository, request)
 
             self.assertEqual(repository.list_books(include_missing=False), [])
-            self.assertEqual(repository.get_favorite_books(), [])
+            self.assertFalse(repository.is_favorite(int(book_id)))
             self.assertEqual(repository.get_books_in_collection(collection_id), [])
             self.assertEqual(result.removed_ineligible_image_book_count, 1)
 

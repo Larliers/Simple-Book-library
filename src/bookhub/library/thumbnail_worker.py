@@ -4,6 +4,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QThread, Signal
 
+from bookhub.library.models import TaskCancelled
 from bookhub.library.repository import LibraryRepository
 from bookhub.library.thumbnail_tasks import (
     cleanup_comic_thumbnails,
@@ -44,7 +45,11 @@ class ThumbnailTaskWorker(QThread):
                 self._scan_report_path,
                 preview_dir=self._preview_dir,
             )
-            progress_cb = lambda current, total, label: self.progress.emit(current, total, label)
+            def progress_cb(current, total, label) -> None:
+                if self.isInterruptionRequested():
+                    raise TaskCancelled()
+                self.progress.emit(current, total, label)
+
             if self._task_scope == "library":
                 if self._task_kind == "cleanup":
                     result = cleanup_library_thumbnails(repository, progress_cb=progress_cb)
@@ -80,5 +85,7 @@ class ThumbnailTaskWorker(QThread):
             else:
                 raise RuntimeError(f"Unsupported thumbnail scope: {self._task_scope}")
             self.completed.emit(result.to_summary())
+        except TaskCancelled:
+            return
         except Exception as exc:  # noqa: BLE001
             self.failed.emit(str(exc))

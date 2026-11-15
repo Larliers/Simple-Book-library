@@ -378,7 +378,8 @@ def regenerate_comic_thumbnails(
 
     worker_count = _normalize_worker_count(workers)
     futures = {}
-    with ThreadPoolExecutor(max_workers=worker_count) as executor:
+    executor = ThreadPoolExecutor(max_workers=worker_count)
+    try:
         for record in selected:
             future = executor.submit(_render_comic_thumbnail, repository.preview_dir, record)
             futures[future] = record
@@ -426,6 +427,9 @@ def regenerate_comic_thumbnails(
             if isinstance(original_path, str) and original_path.strip():
                 safe_unlink_under_preview(Path(original_path), repository.preview_dir)
             result.succeeded += 1
+    finally:
+        # Without cancel_futures a cancelled task would still wait for every queued render.
+        executor.shutdown(wait=True, cancel_futures=True)
     return result
 
 

@@ -41,20 +41,6 @@
 - 修复方向：先做贴近真实工作负载的基准，再选择 WAL、批量写或单写者队列；不要只为消除静态告警而改 PRAGMA。
 - 验收条件：记录 DELETE 与候选方案的锁错误率/吞吐；迁移、备份和退出流程通过；无新增 `-wal/-shm` 残留问题。
 
-#### [ ] 低-3：`saveTextRules` 在扫描忙碌时仍返回 `scanned=true`
-
-- 状态：`确认存在`
-- 来源：旧 `bugissue.md`。
-- 影响：规则已保存但扫描未启动时，调用方会收到错误的“已扫描”状态，Toast/后续状态判断可能误导。
-- 当前代码路径：`src/bookhub/ui/web_bridge.py:2085-2108`；`src/bookhub/ui/web_window.py:621-634`（2026-11-15 复核仍存在）。
-- 复现条件：开启自动扫描，宿主处于已有扫描或缩略图任务中，然后保存 Text Rules。
-- 期望/实际：期望返回 `scanned=false` 或明确 `busy`；实际 `start_scan()` 无返回值，Bridge 调用后无条件置 true。
-- 验证命令：向 `UiBridge.saveTextRules` 注入拒绝启动的 BusyHost，解析返回 JSON。
-- 证据：返回 `{ok:true, scanned:true}`，宿主仅收到一次调用但未接受任务。
-- 根因：宿主 API 不暴露是否接受任务，Bridge 把“已调用”当成“已启动”。
-- 修复方向：让 `start_scan` 返回 accepted/busy，或由 Bridge 在调用前查询统一任务状态。
-- 验收条件：空闲时 true，扫描/缩略图忙时 false 且保留“规则保存成功”语义；前端文案区分保存与扫描。
-
 #### [ ] 低-5：图书详情和打开文件夹每次全表物化并线性查找
 
 - 状态：`确认存在`
@@ -147,37 +133,16 @@
 
 #### 阶段 A：数据正确性与稳定性
 
-##### [ ] A-1：缺失清理用 `Path.exists()` 判定，IO/权限错误会被当作文件丢失而删库
+A-1、A-3、A-4 与低-3 已于 2026-11-15 修复，A-2 经实验证伪，均见第 3 节归档。
 
-- 状态：`部分存在`（静态证据；未在本机复现权限错误）
-- 当前代码路径：`src/bookhub/library/scanner.py:243-258`。
-- 影响：`exists()` 对 `PermissionError`、临时占用或盘符暂不可用都返回 False，记录及其标签、合集成员被硬删除。相反方向：根目录遍历任一 `OSError` 会使整根跳过清理（约 1179-1182、1441-1460）。
-- 修复方向：用 `os.stat` 区分 `FileNotFoundError` 与其他 `OSError`，后者只记 warning 不删；子目录失败不否决整根清理。
-- 验收条件：模拟 `PermissionError` 时记录保留并出 warning；真正删除的文件仍被清理。
+##### [ ] A-5：子目录遍历失败会让整个根目录跳过缺失清理
 
-##### [ ] A-2：路径未 `normcase`，大小写不同的同一文件可入库两行
-
-- 状态：`部分存在`（推断，未复现）
-- 当前代码路径：`repository.normalize_path`（`Path.resolve()`）；`books.path UNIQUE` 大小写敏感；`remove_root` 用 `substr` 前缀比较也大小写敏感，而 `_path_in_roots` 用了 `normcase`。
-- 影响：根目录以不同大小写重复登记时出现重复书、删根删不干净。
-- 修复方向：先补测试确认触发入口，再统一路径键（新增 `path_key` 列或比较时 `normcase`），需带迁移。
-- 验收条件：`D:\Lib` 与 `d:\lib` 视为同一根；不产生重复行。
-
-##### [ ] A-3：合集相关查询 `except Exception: return []` 吞错
-
-- 状态：`确认存在`（静态）
-- 当前代码路径：`src/bookhub/library/repository.py:3908-3909,4068-4069,4094-4095,4343-4344`。
-- 影响：SQL 出错（锁超时、排序表达式错误）时 UI 显示为「合集为空」，用户可能误以为数据丢失并做出删除操作。
-- 修复方向：只捕获「表不存在」类 `sqlite3.OperationalError`，其余写日志并上抛给 Bridge 统一 Toast。
-- 验收条件：注入 SQL 错误时出现错误提示而非空列表。
-
-##### [ ] A-4：任务生命周期缺口：关窗不等待、缓存迁移不互斥、更新检查线程泄漏
-
-- 状态：`确认存在`（静态）
-- 当前代码路径：`src/bookhub/ui/web_window.py` 无 `closeEvent`/`aboutToQuit`；`start_scan`/`start_thumbnail_task`（621-634、748-762）不检查 `_preview_cache_worker`；`update_check_worker.py:12` 覆盖 `finished` 信号且不 `deleteLater`。
-- 影响：扫描中关窗时 QThread 仍在写 DELETE-journal 数据库（推断有损坏风险）；缓存迁移与扫描并发改写缩略图 URI；每次检查更新多一个常驻 QThread。
-- 修复方向：统一 `is_task_busy()`；`closeEvent` 内协作取消 + `wait(timeout)`；worker 结束 `deleteLater()`。
-- 验收条件：扫描中关窗进程可在数秒内退出且库 `integrity_check` 通过；三类任务互斥。
+- 状态：`部分存在`（静态；保守方向，只会残留记录、不会误删）
+- 来源：2026-11-15 原 A-1 的「相反方向」部分，本轮未处理。
+- 当前代码路径：`src/bookhub/library/scanner.py` `scan_roots` 中 `_iter_library_scan_entries` 产出任一 `OSError` 即 `root_scan_succeeded = False`，该根整体进入 `protected_roots`。
+- 影响：根下某个子目录无权限时，同一根下真正被删掉的书永远不会从库里清除。
+- 修复方向：只保护遍历失败的那个子目录前缀，而非整个根。
+- 验收条件：一个子目录不可读时，其他子目录内已删除的文件仍被清理，不可读子目录内的记录保留。
 
 #### 阶段 B：4K 大屏体验（用户使用 4K 100%，优先级上调）
 
@@ -292,6 +257,11 @@
 
 | 编号/候选 | 状态 | 当前结论与证据 |
 |---|---|---|
+| A-1 缺失清理的 IO 错误处理 | `已修复` | 2026-11-15 实测修正原描述：Python 3.10.6 的 `Path.exists()` 只吞 errno 2/20/9/10062 与 winerror 21/123/1921，`PermissionError` 会抛出并让整次扫描在清理阶段失败，设备未就绪（21）则被当作丢失而删除。改为 `_source_missing`：仅 `FileNotFoundError`/`NotADirectoryError` 视为丢失，其他 `OSError` 记 `missing_check_skipped` 日志并保留记录；图书、小说、漫画共用。`test_missed_cleanup.py` 新增权限错误保留与真删除清理两条回归。 |
+| A-2 路径大小写导致重复入库 | `当前不存在` | `normalize_path` 使用 `Path.resolve()`，Windows 上对已存在路径返回磁盘真实大小写：`f:\coding_dev\...\readme.md` 解析为 `F:\Coding_Dev\...\README.md`。同一文件不会因输入大小写不同而入库两行。 |
+| A-3 合集查询吞错 | `已修复` | `get_books_in_collection`、`get_collections_for_book` 由 `except Exception` 收窄为 `sqlite3.Error` 并写入错误日志后返回空列表（不上抛，避免整页推送失败）；删除无调用方的 `get_favorite_books`，相关测试改用 `is_favorite`。 |
+| A-4 任务生命周期 | `已修复` | 扫描/缩略图/缓存迁移统一由 `_reject_if_busy` 互斥（补上缓存迁移缺口）；`UpdateCheckWorker` 信号改名 `result_ready`，原生 `finished` 触发 `deleteLater`；新增 `TaskCancelled`，两个 worker 的进度回调检查 `isInterruptionRequested`，`closeEvent` 隐藏窗口后中断并逐个等待最多 5 秒；漫画线程池退出时 `cancel_futures`。真实 `ScanWorker` 实测：1500 个 md 扫描中请求中断，0.00s 停止，写入 62 本，无完成信号与报告；新增取消传播单测（已写入的保留、不执行缺失清理）。单个文件内部的长操作仍不可中断。 |
+| 低-3 `saveTextRules` 忙时返回 `scanned=true` | `已修复` | `start_scan` 返回是否真正启动，Bridge 使用该值；新增 `test_save_text_rules_reports_whether_scan_started`（拒绝/接受两路）。注：前端当前不读取 `scanned` 字段，无用户可见变化。 |
 | DATA-1 重扫清空书籍手动标签并重置阅读状态 | `已修复` | 2026-11-15：书籍标签仅存 `tags_json`，扫描 `_build_payload` 固定带 `tags_json=[]`/`status=UNREAD`，文件被修改或缩略图缺失触发重处理时 `upsert_book` 覆盖。修复为扫描载荷不再携带两字段，`upsert_book` 在字段缺省时同连接内保留旧值。对照脚本：旧载荷后标签为 `[]`、新载荷保留；新增 `test_reprocess_keeps_manual_tags_and_status`（mtime 变化 / 缩略图缺失两路）通过，全量 360 passed / 72 subtests。 |
 | UI-TAG-SCROLL-1 标签目录返回后丢失滚动位置 | `已修复` | 目录与详情原来共用 `tag_manager` 滚动状态，详情加载和返回清零且目录不恢复。Node 回归修复前 `undefined !== 600`、修复后通过；临时书库 Qt WebEngine 中 Glass/Vaporwave 的返回按钮、后退快捷键、侧栏切页、排序复位和目录变空均通过。 |
 | BUG-1 CBZ 路径穿越 | `当前不存在` | `/`、`\`、盘符和 `..` 四类成员均被拒绝，安全成员保留；CBZ 回归测试通过。 |
@@ -364,7 +334,8 @@
 
 ## 6. 当前验证基线
 
-- 2026-11-15 全量 Python：`360 passed, 72 subtests passed`（含 DATA-1 回归）。
+- 2026-11-15 阶段 A 后全量 Python：`364 passed, 74 subtests passed`。
+- 2026-11-15 DATA-1 后全量 Python：`360 passed, 72 subtests passed`。
 - 以下为 2026-09 批次记录：
 - 全量 Python：`279 passed, 54 subtests passed`。
 - 定向 Python：`87 passed, 17 subtests passed`（设置 slot、CBZ、Bridge/Web 资源）。
@@ -375,7 +346,7 @@
 
 ## 7. 建议实施顺序（2026-11-15 按用户场景重排）
 
-1. 阶段 A：A-1、A-3、A-4、低-3（数据安全与任务契约优先；A-2 先补复现）。
+1. 阶段 A：已完成（2026-11-15）；剩余 A-5 可随阶段 C 扫描改造一并处理。
 2. 阶段 B：B-3、B-4（改动小、4K 立竿见影）→ B-1（自动列数 + 2 倍缩略图）→ B-2、B-5。
 3. 阶段 D：低-5、OPT-1 + D-1（定向推送）、OPT-2、OPT-3、D-2、D-3。
 4. 阶段 C：C-2、C-3（低风险跳过读盘）→ C-1 + BUG-7（批量写与 WAL，需基准）→ C-4。

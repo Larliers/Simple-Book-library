@@ -21,6 +21,7 @@ from bookhub.library.models import (
     ComicScanRoot,
     LibraryScanRoot,
     ScanRequest,
+    TaskCancelled,
     TextScanRequest,
     TextScanRoot,
 )
@@ -88,12 +89,11 @@ class ScanWorker(QThread):
                 self._scan_report_path,
                 preview_dir=self._preview_dir,
             )
-            progress_cb = lambda current, total, label, snapshot: self.progress.emit(
-                int(current),
-                int(total),
-                str(label),
-                dict(snapshot),
-            )
+            def progress_cb(current, total, label, snapshot) -> None:
+                if self.isInterruptionRequested():
+                    raise TaskCancelled()
+                self.progress.emit(int(current), int(total), str(label), dict(snapshot))
+
             library_root_items = {
                 str(item.get("path") or ""): item.get("scan_strategy")
                 for item in repository.list_roots_with_strategy()
@@ -225,5 +225,7 @@ class ScanWorker(QThread):
             repository.write_scan_report(summary)
             repository.record_scan_event(self._trigger, summary)
             self.scan_completed.emit(summary)
+        except TaskCancelled:
+            return
         except Exception as exc:  # noqa: BLE001
             self.scan_failed.emit(str(exc))

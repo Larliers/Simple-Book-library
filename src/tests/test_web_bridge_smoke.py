@@ -59,6 +59,32 @@ class WebBridgeSmokeTests(unittest.TestCase):
         repo = LibraryRepository(db_path=str(Path(tmp) / "library.db"))
         return UiBridge(repo, set())
 
+    def test_save_text_rules_reports_whether_scan_started(self) -> None:
+        class Host:
+            def __init__(self, accept: bool) -> None:
+                self.accept = accept
+                self.calls: list[str] = []
+
+            def start_scan(self, scope: str) -> bool:
+                self.calls.append(scope)
+                return self.accept
+
+        bridge = self._make_bridge()
+        root = Path(tempfile.mkdtemp(prefix="bookhub_text_busy_"))
+        bridge._repo.add_text_root(str(root))
+        bridge._repo.set_auto_scan_on_path_change(True)
+        rules = json.dumps({"title": [{"field": "title", "source": "stem", "steps": []}]})
+        for accept in (False, True):
+            with self.subTest(accept=accept):
+                host = Host(accept)
+                bridge.set_host(host)
+                saved = json.loads(bridge.saveTextRules(str(root), rules))
+                self.assertTrue(saved["ok"], saved)
+                self.assertIs(saved["scanned"], accept)
+                self.assertEqual(host.calls, ["text"])
+                stored = json.loads(bridge._repo.get_text_root_rules_json(str(root)))
+                self.assertEqual(stored["title"][0]["source"], "stem")
+
     def _assert_open_external_event(self, events: list[dict[str, object]], resource_id: str) -> None:
         self.assertEqual(len(events), 1)
         self.assertEqual(events[0]["event"], "open_external")

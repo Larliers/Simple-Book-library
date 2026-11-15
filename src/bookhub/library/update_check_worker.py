@@ -9,7 +9,7 @@ from bookhub.version import APP_VERSION
 
 
 class UpdateCheckWorker(QThread):
-    finished = Signal(str)
+    result_ready = Signal(str)
 
     def __init__(self, current_version: str = APP_VERSION, parent=None) -> None:
         super().__init__(parent)
@@ -17,4 +17,4 @@ class UpdateCheckWorker(QThread):
 
     def run(self) -> None:
         result = check_for_update(self._current_version)
-        self.finished.emit(json.dumps(result, ensure_ascii=False))
+        self.result_ready.emit(json.dumps(result, ensure_ascii=False))

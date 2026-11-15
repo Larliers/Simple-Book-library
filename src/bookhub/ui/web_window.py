@@ -616,29 +616,30 @@ class WebAppWindow(QMainWindow):
         """Legacy host hook — Web UI opens via UiBridge.openTextRules / textRulesOpen."""
         self._bridge.openTextRules(root_path)
 
-    # ---- scan ----------------------------------------------------------
-    def start_scan(self, scope: str = "all") -> None:
-        if self._thumbnail_worker is not None and self._thumbnail_worker.isRunning():
-            self._bridge.emit_toast(
-                tr("scan.busy_title", "Busy"),
-                tr("scan.busy_thumb_msg", "A thumbnail task is running. Please wait."),
-                "warning",
-            )
-            return
+    # ---- task mutual exclusion -----------------------------------------
+    def _reject_if_busy(self) -> bool:
         if self._scan_worker is not None and self._scan_worker.isRunning():
-            self._bridge.emit_toast(
-                tr("scan.busy_title", "Busy"),
-                tr("scan.busy_scan_msg", "A scan is already running. Please wait."),
-                "warning",
-            )
-            return
+            message = tr("scan.busy_scan_msg", "A scan is already running. Please wait.")
+        elif self._thumbnail_worker is not None and self._thumbnail_worker.isRunning():
+            message = tr("scan.busy_thumb_msg", "A thumbnail task is running. Please wait.")
+        elif self._preview_cache_worker is not None and self._preview_cache_worker.isRunning():
+            message = tr("settings.cache.busy", "A cache directory change is already running.")
+        else:
+            return False
+        self._bridge.emit_toast(tr("scan.busy_title", "Busy"), message, "warning")
+        return True
+
+    # ---- scan ----------------------------------------------------------
+    def start_scan(self, scope: str = "all") -> bool:
+        if self._reject_if_busy():
+            return False
         repo = self._repository
         roots = repo.list_roots() if scope in {"all", "library"} else []
         comic_roots = repo.list_comic_roots() if scope in {"all", "comic"} else []
         text_roots = repo.list_text_roots_with_rules() if scope in {"all", "text"} else []
         if not roots and not comic_roots and not text_roots:
             self._bridge.emit_toast(tr("scan.none_title", "Nothing to scan"), tr("scan.none_msg", "Add a folder first."), "warning")
-            return
+            return False
         self._emit_task_busy_state(kind="scan", scope=scope, running=True)
         worker = ScanWorker(
             db_path=repo.db_path,
@@ -663,6 +664,7 @@ class WebAppWindow(QMainWindow):
         worker.finished.connect(self._on_scan_worker_finished)
         self._scan_worker = worker
         worker.start()
+        return True
 
     def _emit_scan_state(self, scope: str, running: bool) -> None:
         self._emit_task_busy_state(kind="scan", scope=scope, running=running)
@@ -746,19 +748,7 @@ class WebAppWindow(QMainWindow):
 
     # ---- thumbnail tasks ----------------------------------------------
     def start_thumbnail_task(self, task_kind: str, scope: str) -> None:
-        if self._scan_worker is not None and self._scan_worker.isRunning():
-            self._bridge.emit_toast(
-                tr("scan.busy_title", "Busy"),
-                tr("scan.busy_scan_msg", "A scan is already running. Please wait."),
-                "warning",
-            )
-            return
-        if self._thumbnail_worker is not None and self._thumbnail_worker.isRunning():
-            self._bridge.emit_toast(
-                tr("scan.busy_title", "Busy"),
-                tr("scan.busy_thumb_msg", "A thumbnail task is running. Please wait."),
-                "warning",
-            )
+        if self._reject_if_busy():
             return
         self._active_thumbnail_task_kind = task_kind
         self._active_thumbnail_task_scope = scope
@@ -816,26 +806,7 @@ class WebAppWindow(QMainWindow):
         return directory or ""
 
     def apply_preview_cache_dir(self, path: str, mode: str) -> None:
-        if self._scan_worker is not None and self._scan_worker.isRunning():
-            self._bridge.emit_toast(
-                tr("scan.busy_title", "Busy"),
-                tr("scan.busy_scan_msg", "A scan is already running. Please wait."),
-                "warning",
-            )
-            return
-        if self._thumbnail_worker is not None and self._thumbnail_worker.isRunning():
-            self._bridge.emit_toast(
-                tr("scan.busy_title", "Busy"),
-                tr("scan.busy_thumb_msg", "A thumbnail task is running. Please wait."),
-                "warning",
-            )
-            return
-        if self._preview_cache_worker is not None and self._preview_cache_worker.isRunning():
-            self._bridge.emit_toast(
-                tr("scan.busy_title", "Busy"),
-                tr("settings.cache.busy", "A cache directory change is already running."),
-                "warning",
-            )
+        if self._reject_if_busy():
             return
 
         repo = self._repository
@@ -926,8 +897,9 @@ class WebAppWindow(QMainWindow):
             )
             return
         worker = UpdateCheckWorker(parent=self)
-        worker.finished.connect(self._on_update_check_finished)
+        worker.result_ready.connect(self._on_update_check_finished)
         worker.finished.connect(self._on_update_check_worker_finished)
+        worker.finished.connect(worker.deleteLater)
         self._update_check_worker = worker
         worker.start()
 
@@ -936,3 +908,23 @@ class WebAppWindow(QMainWindow):
 
     def _on_update_check_worker_finished(self) -> None:
         self._update_check_worker = None
+
+    # ---- shutdown ------------------------------------------------------
+    def closeEvent(self, event) -> None:  # noqa: N802
+        running = [
+            worker
+            for worker in (
+                self._scan_worker,
+                self._thumbnail_worker,
+                self._preview_cache_worker,
+                self._update_check_worker,
+            )
+            if worker is not None and worker.isRunning()
+        ]
+        if running:
+            self.hide()
+            for worker in running:
+                worker.requestInterruption()
+            for worker in running:
+                worker.wait(5000)
+        super().closeEvent(event)

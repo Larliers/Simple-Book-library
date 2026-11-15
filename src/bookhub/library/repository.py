@@ -3905,7 +3905,8 @@ class LibraryRepository:
                     (collection_id, COLLECTION_KIND_TEXT_NOVEL),
                 ).fetchall()
                 return [dict(r) for r in rows]
-            except Exception:
+            except sqlite3.Error as exc:
+                append_scan_log(f"collection_query_failed | collection_id={collection_id} | error={exc}")
                 return []
 
     def get_collection_book_count(self, collection_id: int) -> int:
@@ -4051,23 +4052,6 @@ class LibraryRepository:
                 (book_id,),
             )
 
-    def get_favorite_books(self, order: str = "desc") -> list[dict]:
-        """Return all favorited book rows sorted by favorite add time."""
-        self._init_collections_tables()
-        order_text = str(order or "").strip().lower()
-        order_sql = "ASC" if order_text == "asc" else "DESC"
-        query = f"""SELECT b.*, fb.added_at AS favorite_added_at
-                    FROM books b
-                    INNER JOIN favorite_books fb ON b.id = fb.book_id
-                    ORDER BY fb.added_at {order_sql}"""
-        with self._connection() as conn:
-            conn.row_factory = __import__('sqlite3').Row
-            try:
-                rows = conn.execute(query).fetchall()
-                return [dict(r) for r in rows]
-            except Exception:
-                return []
-
     def get_collections_for_book(self, book_id: int) -> list[dict]:
         """Return same-kind collections that contain the given book."""
         self._init_collections_tables()
@@ -4091,7 +4075,8 @@ class LibraryRepository:
                     (int(book_id), kind),
                 ).fetchall()
                 return [dict(r) for r in rows]
-            except Exception:
+            except sqlite3.Error as exc:
+                append_scan_log(f"book_collections_query_failed | book_id={book_id} | error={exc}")
                 return []
 
     def is_favorite(self, book_id: int) -> bool:
