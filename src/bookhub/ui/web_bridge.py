@@ -92,7 +92,9 @@ def _kind_for_page(page: str) -> str:
 def _web_strings() -> dict[str, str]:
     keys = [
         ("sidebar.title", "Bookshelf"),
+        ("sidebar.rename_title", "Rename Bookshelf"),
         ("sidebar.subtitle", "Local Database"),
+        ("sidebar.catalog_count", "Collected {books} books, {novels} plain-text novels, {comics} comics"),
         ("sidebar.settings", "Settings"),
         ("sidebar.import_books", "Import Books"),
         ("sidebar.library", "Library"),
@@ -948,6 +950,7 @@ class UiBridge(QObject):
         repo = self._repo
         return {
             "language": repo.get_language_code(),
+            "sidebarTitle": repo.get_sidebar_title(),
             "fontSource": repo.get_font_source(),
             "fontFamily": repo.get_font_family(),
             "projectFonts": getattr(self._host, "project_fonts", lambda: [])() if self._host else [],
@@ -1017,6 +1020,7 @@ class UiBridge(QObject):
             "nav": [{"page": page, "labelKey": key, "label": tr(key, fb)} for page, key, fb in NAV_ITEMS],
             "settings": self._settings_payload(),
             "pages": self._pages_payload(),
+            "catalogCounts": self._repo.count_catalog(),
             "errorLogs": read_latest_log_text(),
         }
         return json.dumps(payload, ensure_ascii=False)
@@ -1063,6 +1067,14 @@ class UiBridge(QObject):
         if host is not None and hasattr(host, "set_web_page_background"):
             host.set_web_page_background(skin, theme)
 
+    @Slot(str, result=str)
+    def setSidebarTitle(self, title: str) -> str:
+        ok, value = self._repo.set_sidebar_title(title)
+        if not ok:
+            return json.dumps({"ok": False, "error": value}, ensure_ascii=False)
+        self.push_settings()
+        return json.dumps({"ok": True, "title": value}, ensure_ascii=False)
+
     @Slot(str)
     def setUiSkin(self, skin: str) -> None:
         if skin not in self._VALID_UI_SKINS:
@@ -1080,6 +1092,7 @@ class UiBridge(QObject):
         payload: dict[str, Any] = {
             "recommendationsInvalidated": bool(recommendations_invalidated),
             "tagCatalogInvalidated": bool(tag_catalog_invalidated),
+            "catalogCounts": self._repo.count_catalog(),
         }
         if pages is None:
             payload["pages"] = self._pages_payload()

@@ -57,6 +57,7 @@ GRID_COLUMN_OPTIONS = {0, 4, 5, 6, 7, 8, 10, 12}
 DEFAULT_VIEWPORT_BUFFER_SCREENS = 2
 VIEWPORT_BUFFER_SCREEN_OPTIONS = {1, 2, 3, 4, 5, 6}
 UI_DEFAULTS_MIGRATION_KEY = "ui_defaults_migration_v1"
+SIDEBAR_TITLE_MAX_LENGTH = 32
 COLLECTION_KIND_BOOK = "book"
 COLLECTION_KIND_TEXT_NOVEL = "text_novel"
 COLLECTION_KIND_COMIC = "comic"
@@ -168,6 +169,10 @@ def is_valid_shortcut_input_token(input_token: str) -> bool:
     modifiers = parts[:-1]
     expected_modifiers = [name for name in SHORTCUT_MODIFIERS if name in modifiers]
     return modifiers == expected_modifiers and key_code in SHORTCUT_KEY_CODES
+
+
+def _normalize_sidebar_title(title: Any) -> str:
+    return str(title or "").replace("\r", " ").replace("\n", " ").strip()
 
 
 def _normalize_scan_depth(value: int | str | None) -> int:
@@ -869,6 +874,19 @@ class LibraryRepository:
 
     def set_auto_scan_on_path_change(self, enabled: bool) -> None:
         self.set_setting("auto_scan_on_path_change", bool(enabled))
+
+    def get_sidebar_title(self) -> str:
+        stored = self.get_setting("sidebar_title", "")
+        if not isinstance(stored, str):
+            return ""
+        return _normalize_sidebar_title(stored)
+
+    def set_sidebar_title(self, title: str) -> tuple[bool, str]:
+        text = _normalize_sidebar_title(title)
+        if len(text) > SIDEBAR_TITLE_MAX_LENGTH:
+            return False, "too_long"
+        self.set_setting("sidebar_title", text)
+        return True, text
 
     def get_language_code(self) -> str:
         code = str(self.get_setting("language_code", "en") or "en").strip().lower()
@@ -1965,6 +1983,27 @@ class LibraryRepository:
                 ),
             )
             return True
+
+    def count_catalog(self) -> dict[str, int]:
+        """Visible homepage totals. Page payloads drop missing rows, so this count does too."""
+        with self._connection() as conn:
+            row = conn.execute(
+                """
+                SELECT
+                    COALESCE(SUM(CASE WHEN COALESCE(resource_type, '') != ? AND is_missing = 0 THEN 1 ELSE 0 END), 0) AS books,
+                    COALESCE(SUM(CASE WHEN COALESCE(resource_type, '') = ? AND is_missing = 0 THEN 1 ELSE 0 END), 0) AS novels
+                FROM books
+                """,
+                (COLLECTION_KIND_TEXT_NOVEL, COLLECTION_KIND_TEXT_NOVEL),
+            ).fetchone()
+            comics = conn.execute(
+                "SELECT COUNT(*) AS comics FROM comics WHERE is_missing = 0"
+            ).fetchone()
+        return {
+            "books": int(row["books"] or 0),
+            "novels": int(row["novels"] or 0),
+            "comics": int(comics["comics"] or 0),
+        }
 
     def list_books(
         self,

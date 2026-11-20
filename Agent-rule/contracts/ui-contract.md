@@ -93,14 +93,19 @@
 {
   "pages": {},
   "recommendationsInvalidated": false,
-  "tagCatalogInvalidated": false
+  "tagCatalogInvalidated": false,
+  "catalogCounts": {"books": 0, "novels": 0, "comics": 0}
 }
 ```
+
+- `getBootstrap` 与每次 `push_resources`（含 `partial`）都必须带 `catalogCounts`。三项都只计 `is_missing = 0`：`books` 为非 `text_novel` 的书籍（含图片文件夹书），`novels` 为纯文本小说，`comics` 为漫画目录。合集本身不计数。这与三个主页未搜索时的可见条数一致；主页载荷会滤掉缺失行。
+- 前端把该对象格式化为 `sidebar.catalog_count`，显示在侧栏「本地数据库」下方。搜索替换页面列表时不得改写这行；推送缺少该字段时保留上次数字。
 
 - `recommendationsInvalidated=true` 仅表示推荐候选集合因扫描、资源根增删或资源删除而变化；标签、收藏、合集、排序、封面与缩略图更新必须保持 `false`。
 - 前端收到 `true` 时必须淘汰进行中的旧推荐响应，并从最新候选集合整组重抽。
 - `tagCatalogInvalidated=true` 仅表示标签候选集合因扫描、资源删除或标签增删而变化；收藏、合集、封面与缩略图更新保持 `false`。前端必须用 request id 丢弃旧目录/详情响应。
 - settings payload 必须提供 `recommendationItemsPerCategory`（3/6/9/12，默认 6）与 `recommendationColumnsPerCategory`（1/2/3，默认 2）。数量变化使会话推荐缓存失效；内部列数变化只重排现有推荐。
+- settings payload 必须提供 `sidebarTitle`（字符串，默认 `""`）。空字符串表示使用 `sidebar.title`。`setSidebarTitle(title)` 去掉首尾空白和换行后保存，超过 32 个字符返回 `{ok:false, error:"too_long"}` 且不写库；成功返回 `{ok:true, title}` 并推送 settings。只替换侧栏大标题，不改窗口标题。
 - settings payload 必须提供 `textNovelViewMode`（`grid|list`，默认 `grid`）；Text Novel 顶部切换后立即持久化，Library 的现有视图状态不受影响。
 - Text Novel 主页 payload 必须提供 `sort`（文件日期、标题、作者、标签、路径和系列各升降序，默认 `file_mtime_desc`），对应设置键 `text_novel_sort_order_main`；小说合集详情仍用原十档及 `text_novel_sort_order_fav`，成员列表必须按所选排序。
 - Library 主页 payload 必须提供 `sort`（十档字段排序，默认 `title_asc`），对应设置键 `library_sort_order_main`；书籍合集详情用 `library_sort_order_fav`，允许十档字段排序及 `added_asc|added_desc`，默认 `added_desc`。

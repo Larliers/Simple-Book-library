@@ -41,8 +41,21 @@
   box-shadow: var(--shadow);
 }
 .brand { padding: 2px 4px 14px; border-bottom: 1px solid var(--line); }
-.brand-title { font-size: 27px; line-height: 1; font-weight: 760; }
+.brand-title {
+  display: block; width: 100%; margin: 0; padding: 0;
+  border: 0; border-radius: 0; background: none; box-shadow: none;
+  text-align: left; white-space: normal; overflow-wrap: anywhere; cursor: pointer;
+  font-size: 27px; line-height: 1; font-weight: 760;
+}
+.brand-title:active { transform: none; }
 .brand-subtitle { margin-top: 6px; color: var(--muted); font-size: 12px; }
+.brand-catalog {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
 
 .side-list {
   min-height: 0; flex: 1; margin-top: 14px;

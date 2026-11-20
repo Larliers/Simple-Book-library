@@ -1,7 +1,9 @@
 ﻿{
   "app.window_title": "简易图书馆 - UI 大纲",
   "sidebar.title": "书架",
+  "sidebar.rename_title": "修改书架名称",
   "sidebar.subtitle": "本地数据库",
+  "sidebar.catalog_count": "已收录 {books} 本图书，{novels} 本纯文本小说，{comics} 本漫画书",
   "sidebar.library": "图书馆",
   "sidebar.text_novel": "文本小说",
   "sidebar.book_collections": "书籍合集",

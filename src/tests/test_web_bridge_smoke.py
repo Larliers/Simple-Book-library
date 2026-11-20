@@ -128,6 +128,112 @@ class WebBridgeSmokeTests(unittest.TestCase):
         pages = [page for page, _, _ in NAV_ITEMS]
         self.assertEqual(pages[-2:], [PAGE_RANDOM_RECOMMENDATIONS, PAGE_TAG_MANAGER])
 
+    def test_sidebar_title_persists_and_rejects_overlong_text(self) -> None:
+        bridge = self._make_bridge()
+        self.assertEqual(json.loads(bridge.getBootstrap())["settings"]["sidebarTitle"], "")
+        payloads: list[dict[str, object]] = []
+        bridge.settingsChanged.connect(lambda raw: payloads.append(json.loads(raw)))
+
+        saved = json.loads(bridge.setSidebarTitle("  我的书架\n"))
+        self.assertEqual(saved, {"ok": True, "title": "我的书架"})
+        self.assertEqual(payloads[-1]["sidebarTitle"], "我的书架")
+        reopened = UiBridge(LibraryRepository(db_path=str(bridge._repo.db_path)), set())
+        self.assertEqual(json.loads(reopened.getBootstrap())["settings"]["sidebarTitle"], "我的书架")
+
+        rejected = json.loads(bridge.setSidebarTitle("书" * 33))
+        self.assertEqual(rejected, {"ok": False, "error": "too_long"})
+        self.assertEqual(bridge._repo.get_sidebar_title(), "我的书架")
+
+        cleared = json.loads(bridge.setSidebarTitle("   \n"))
+        self.assertEqual(cleared, {"ok": True, "title": ""})
+        self.assertEqual(bridge._repo.get_sidebar_title(), "")
+        cleared_again = UiBridge(LibraryRepository(db_path=str(bridge._repo.db_path)), set())
+        self.assertEqual(json.loads(cleared_again.getBootstrap())["settings"]["sidebarTitle"], "")
+
+    def test_catalog_counts_follow_homepage_totals(self) -> None:
+        bridge = self._make_bridge()
+        empty = json.loads(bridge.getBootstrap())
+        self.assertEqual(empty["catalogCounts"], {"books": 0, "novels": 0, "comics": 0})
+        self.assertIn("{books}", empty["strings"]["sidebar.catalog_count"])
+        self.assertIn("{novels}", empty["strings"]["sidebar.catalog_count"])
+        self.assertIn("{comics}", empty["strings"]["sidebar.catalog_count"])
+        catalog = json.loads((SRC_ROOT / "bookhub" / "i18n" / "locales" / "zh-cn.json").read_text(encoding="utf-8-sig"))
+        self.assertEqual(
+            catalog["sidebar.catalog_count"],
+            "已收录 {books} 本图书，{novels} 本纯文本小说，{comics} 本漫画书",
+        )
+
+        bridge._repo.upsert_book({
+            "resource_id": "count-book",
+            "path": r"C:\library\count-book.pdf",
+            "file_name": "count-book.pdf",
+            "extension": ".pdf",
+            "title": "Count Book",
+            "resource_type": "book",
+            "tags_json": "[]",
+        })
+        bridge._repo.upsert_book({
+            "resource_id": "count-missing-book",
+            "path": r"C:\library\count-missing.pdf",
+            "file_name": "count-missing.pdf",
+            "extension": ".pdf",
+            "title": "Missing Book",
+            "resource_type": "book",
+            "tags_json": "[]",
+        })
+        bridge._repo.upsert_book({
+            "resource_id": "count-novel",
+            "path": r"C:\novels\count-novel.txt",
+            "file_name": "count-novel.txt",
+            "extension": ".txt",
+            "title": "Count Novel",
+            "resource_type": "text_novel",
+            "tags_json": "[]",
+        })
+        bridge._repo.upsert_book({
+            "resource_id": "count-missing-novel",
+            "path": r"C:\novels\count-missing.txt",
+            "file_name": "count-missing.txt",
+            "extension": ".txt",
+            "title": "Missing Novel",
+            "resource_type": "text_novel",
+            "tags_json": "[]",
+        })
+        bridge._repo.upsert_comic({
+            "resource_id": "count-comic",
+            "path": r"C:\comics\count-comic",
+            "title": "Count Comic",
+            "image_count": 2,
+        })
+        bridge._repo.upsert_comic({
+            "resource_id": "count-missing-comic",
+            "path": r"C:\comics\count-missing",
+            "title": "Missing Comic",
+            "image_count": 1,
+        })
+        with bridge._repo._connection() as conn:
+            conn.execute(
+                "UPDATE books SET is_missing = 1 WHERE resource_id IN ('count-missing-book', 'count-missing-novel')"
+            )
+            conn.execute("UPDATE comics SET is_missing = 1 WHERE resource_id = 'count-missing-comic'")
+        bridge.reload_data()
+
+        expected = {"books": 1, "novels": 1, "comics": 1}
+        self.assertEqual(bridge._repo.count_catalog(), expected)
+        self.assertEqual(len(bridge._page_resources(PAGE_LIBRARY)["items"]), 1)
+        self.assertEqual(len(bridge._page_resources(PAGE_TEXT)["items"]), 1)
+        self.assertEqual(len(bridge._page_resources(PAGE_COMIC)["items"]), 1)
+        self.assertEqual(json.loads(bridge.getBootstrap())["catalogCounts"], expected)
+
+        payloads: list[dict[str, object]] = []
+        bridge.resourcesChanged.connect(lambda raw: payloads.append(json.loads(raw)))
+        bridge.push_resources(pages=[PAGE_LIBRARY])
+        bridge.push_resources()
+        self.assertEqual(payloads[0]["catalogCounts"], expected)
+        self.assertTrue(payloads[0]["partial"])
+        self.assertEqual(payloads[1]["catalogCounts"], expected)
+        self.assertNotIn("partial", payloads[1])
+
     def test_text_novel_main_page_exposes_saved_series(self) -> None:
         bridge = self._make_bridge()
         bridge._repo.upsert_book({

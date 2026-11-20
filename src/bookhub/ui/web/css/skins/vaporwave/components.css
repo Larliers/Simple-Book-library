@@ -56,6 +56,9 @@
   margin-bottom: 8px;
 }
 .brand-title {
+  display: block; width: 100%; margin: 0; padding: 0;
+  border: 0; border-radius: 0; background-color: transparent; box-shadow: none;
+  text-align: left; white-space: normal; overflow-wrap: anywhere; cursor: pointer;
   font-size: 27px; line-height: 1; font-weight: 800; font-style: italic;
   background-image:
     repeating-linear-gradient(transparent 0 3px, rgba(24, 9, 53, 0.35) 3px 4px),
@@ -65,9 +68,15 @@
   color: transparent;
   animation: vw-brand-breath 4.5s ease-in-out infinite;
 }
+.brand-title:active { transform: none; }
 .brand-subtitle {
   margin-top: 6px; color: var(--muted);
   font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.04em;
+}
+.brand-catalog {
+  margin-top: 6px; color: var(--muted);
+  font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.04em;
+  line-height: 1.45; overflow-wrap: anywhere;
 }
 
 .side-list {

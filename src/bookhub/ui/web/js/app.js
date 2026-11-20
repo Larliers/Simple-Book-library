@@ -5,6 +5,7 @@ const State = {
   strings: {},
   nav: [],
   pages: {},
+  catalogCounts: null,
   settings: {},
   currentPage: "",
   viewMode: "grid",
@@ -532,6 +533,7 @@ function initChannel() {
 function handleResourcesChanged(json) {
   const data = safeParse(json);
   if (!data || !data.pages) return;
+  if (data.catalogCounts) renderCatalogCount(data.catalogCounts);
   const partial = !!data.partial;
   const currentTouched = !partial || Object.prototype.hasOwnProperty.call(data.pages, State.currentPage);
   if (partial) Object.assign(State.pages, data.pages);
@@ -650,6 +652,7 @@ async function handleSettingsChanged(json) {
   const skinChanged = Boolean(d.uiSkin) && normalizeUiSkin(d.uiSkin) !== State.uiSkin;
   const gridLayoutChanged = GRID_LAYOUT_SETTING_KEYS.some((key) => previousSettings[key] !== d[key]);
   State.settings = d;
+  applySidebarTitle();
   applyCardStyleVars();
   if (gridLayoutChanged && !NON_GRID_PAGES.has(State.currentPage)) {
     savePageScroll(State.currentPage);
@@ -705,6 +708,7 @@ function loadBootstrap() {
       showUiSkinLoadFailure();
     }
     applyStaticStrings();
+    renderCatalogCount(data.catalogCounts);
     applyFont();
     applyCardStyleVars();
     renderNav();
@@ -722,6 +726,72 @@ function applyStaticStrings() {
   });
   const search = $("searchInput");
   search.setAttribute("placeholder", t("topbar.search_placeholder"));
+  applySidebarTitle();
+}
+
+function applySidebarTitle() {
+  const node = $("brandTitle");
+  if (!node) return;
+  const custom = String((State.settings && State.settings.sidebarTitle) || "").trim();
+  node.textContent = custom || t("sidebar.title", "Bookshelf");
+  node.title = t("sidebar.rename_title", "Rename Bookshelf");
+}
+
+function openRenameSidebarModal() {
+  openModal((modal, close) => {
+    modalHeader(modal, t("sidebar.rename_title", "Rename Bookshelf"), close);
+    const field = elem("div", "field");
+    const input = elem("input");
+    const current = $("brandTitle");
+    input.maxLength = 32;
+    input.value = current ? current.textContent : t("sidebar.title", "Bookshelf");
+    input.setAttribute("aria-label", t("sidebar.rename_title", "Rename Bookshelf"));
+    field.appendChild(input);
+    modal.appendChild(field);
+    const actions = elem("div", "modal-actions");
+    const cancel = elem("button", "ghost-btn", t("common.cancel", "Cancel"));
+    cancel.addEventListener("click", close);
+    const confirm = elem("button", "primary-btn", t("common.confirm", "Confirm"));
+    const submit = () => {
+      if (!State.bridge || typeof State.bridge.setSidebarTitle !== "function" || modal.dataset.submitting === "true") return;
+      modal.dataset.submitting = "true";
+      State.bridge.setSidebarTitle(input.value, (json) => {
+        modal.dataset.submitting = "false";
+        const result = safeParse(json);
+        if (!result || result.ok !== true) return;
+        close();
+      });
+    };
+    confirm.addEventListener("click", submit);
+    input.addEventListener("keydown", (event) => {
+      if (event.isComposing || event.keyCode === 229) return;
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      submit();
+    });
+    actions.appendChild(cancel);
+    actions.appendChild(confirm);
+    modal.appendChild(actions);
+    setTimeout(() => {
+      input.focus();
+      if (typeof input.select === "function") input.select();
+    }, 0);
+  });
+}
+
+function renderCatalogCount(counts) {
+  if (counts && typeof counts === "object") State.catalogCounts = counts;
+  const node = $("brandCatalog");
+  if (!node) return;
+  const current = State.catalogCounts || {};
+  node.textContent = fmt(
+    t("sidebar.catalog_count", "Collected {books} books, {novels} plain-text novels, {comics} comics"),
+    {
+      books: Number(current.books || 0),
+      novels: Number(current.novels || 0),
+      comics: Number(current.comics || 0),
+    }
+  );
 }
 
 function applyFont() {
@@ -5573,6 +5643,8 @@ document.addEventListener("mousedown", handleShortcutSideButton, true);
 document.addEventListener("mouseup", handleShortcutSideButton, true);
 document.addEventListener("auxclick", handleShortcutSideButton, true);
 document.addEventListener("DOMContentLoaded", () => {
+  const brandTitle = $("brandTitle");
+  if (brandTitle) brandTitle.addEventListener("click", openRenameSidebarModal);
   initTopbar();
   initChannel();
 });

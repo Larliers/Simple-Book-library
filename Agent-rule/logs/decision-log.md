@@ -2,6 +2,14 @@
 
 ## 最新决策
 ```json
+{"decision_id":"decision-20261120-001","timestamp":"2026-11-20T21:30:00+08:00","owner":"ui-agent","title":"侧栏大标题的自定义名称单独持久化","context":"用户要点击「书架」后改名，并在之后一直显示自定义文本","options":["只改当前会话","写入 app_settings，空白恢复默认文案，超过 32 字拒绝"],"decision":"使用 sidebar_title。空字符串显示 sidebar.title。setSidebarTitle 去掉首尾空白和换行，超长不写库。窗口标题保持不变","rationale":["名称属于这本书库的偏好，应跟其他界面设置一起留下","空白是明确的恢复默认方式，避免改完无法回到「书架」","侧栏宽度有限，32 字足够且仍会换行"],"impact":["不建表","旧版本忽略未知设置键"],"rollback":"回退代码与文案；已写入的 sidebar_title 可留在库中"}
+```
+
+```json
+{"decision_id":"decision-20261119-001","timestamp":"2026-11-19T20:20:00+08:00","owner":"ui-agent","title":"侧栏收录数跟随三个主页的可见条数","context":"侧栏需要展示图书、纯文本小说和漫画的收录数量。书库视图模型会装入缺失行，但主页载荷用 include_missing=False 把它们滤掉","options":["统计全部数据库行，含已标记缺失","只统计三个主页未搜索时仍可见的未缺失记录"],"decision":"catalogCounts 三项都要求 is_missing = 0。图书为非 text_novel，小说为 text_novel，漫画来自 comics 表。合集不计数。搜索筛选不得改写侧栏","rationale":["侧栏数字应与打开图书馆、文本小说、漫画时看到的条数一致","缺失行已经不在主页列表里，再计入会让两处数字对不上"],"impact":["getBootstrap 与每次 push_resources 都带 catalogCounts","无数据库结构变更"],"rollback":"回退本次代码与文案"}
+```
+
+```json
 {"decision_id":"decision-20261020-001","timestamp":"2026-10-20T14:29:36+08:00","owner":"ui-agent","title":"仅漫画合集规则将预览改为可选","context":"用户要求取消漫画合集必须先预览才能保存，已确认其余资源类型保持原流程","decision":"漫画 UI 依配置有效性开放保存；Bridge 按数据库 kind 跳过漫画预览 token，继续使用 Repository 原子保存与成员重算。书籍/小说及作者预设保留当前 token 约束","impact":["右键弹窗和 Settings 复用同一修改","不改数据库 schema、手动成员或排除生命周期","漫画预览为空及变更后文案均为建议语气"],"rollback":"回退本次代码与文案；已保存配置和成员变化需另外在应用中恢复"}
 ```
 
