@@ -2,6 +2,10 @@
 
 ## 最新决策
 ```json
+{"decision_id":"decision-20261209-002","timestamp":"2026-12-09T11:00:00+08:00","owner":"ui-agent","title":"漫画集合规则用来源文件路径匹配已入库漫画","context":"漫画自动集合需要按目录收录最小单位漫画，例如路径包含 dfeg 时收进该目录下的叶子漫画","options":["新增操作符并重新扫描磁盘","只在漫画规则增加 source_path，沿用现有操作符匹配已入库 path"],"decision":"漫画 availableFields 增加 source_path。条件比较 comics.path，比较前统一斜杠。书籍和文本小说校验仍返回 invalid_field","rationale":["库里的漫画记录已经是叶子文件夹或 CBZ，父目录不会单独入库","包括继续是子串，与标题和来源原名一致","不扫磁盘，保存和扫描后的既有重算路径就能收进新成员"],"impact":["下拉在标签之后显示来源文件路径","旧规则不含该字段，行为不变"],"rollback":"回退代码与文案；已写入的 source_path 条件需在恢复后的版本中改回合法字段"}
+```
+
+```json
 {"decision_id":"decision-20261209-001","timestamp":"2026-12-09T10:45:00+08:00","owner":"ui-agent","title":"蒸汽波搜索建议用实色底，不恢复实时模糊","context":"蒸汽波 layout 把顶栏和主区都压成 z-index 1，后绘制的页头盖住搜索建议；建议面板又只有 72% 的 --glass，且蒸汽波 .glass 没有模糊","options":["只抬高顶栏","抬高顶栏并给建议层加 backdrop-filter","抬高顶栏，建议面板改用随昼夜变化的 --bg-1 实色"],"decision":"顶栏恢复 z-index 6。建议面板背景改为 var(--bg-1)。不给顶栏或建议层加 backdrop-filter","rationale":["子元素的 z-index 出不了顶栏的层叠上下文，必须先让顶栏高于主区","实色底能挡住 38px 页标题，日间 #30224D、夜间 #21133E","封面网格上的实时模糊曾造成整块闪烁，浮动菜单在蒸汽波里已经用实色而不是模糊"],"impact":["只改蒸汽波 layout.css 与 components.css","玻璃主题的模糊建议层保持原样"],"rollback":"回退这两处 CSS"}
 ```
 

@@ -3819,6 +3819,7 @@ const COLLECTION_RULE_FIELD_LABELS = {
   language: ["collection_rules.field.language", "Language"],
   tags: ["collection_rules.field.tags", "Tags"],
   series: ["collection_rules.field.series", "Series"],
+  source_path: ["collection_rules.field.source_path", "Source path"],
 };
 
 function collectionRuleKindLabel(kind) {

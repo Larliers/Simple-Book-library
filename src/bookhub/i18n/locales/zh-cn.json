@@ -893,6 +893,7 @@
   "collection_rules.field.language": "语言",
   "collection_rules.field.tags": "标签",
   "collection_rules.field.series": "系列",
+  "collection_rules.field.source_path": "来源文件路径",
   "collection_rules.operator.contains": "包含",
   "collection_rules.operator.not_contains": "不包含",
   "collection_rules.operator.starts_with": "开头为",

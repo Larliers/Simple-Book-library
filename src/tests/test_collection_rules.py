@@ -173,7 +173,7 @@ class CollectionRuleRepositoryTests(unittest.TestCase):
         repo.add_resource_tag("comic", resource_id, "短篇")
         collection_id = repo.create_collection("短篇", kind="comic")
         detail = repo.get_collection_rule(collection_id)
-        self.assertEqual(detail["availableFields"], ["source_name", "title", "tags"])
+        self.assertEqual(detail["availableFields"], ["source_name", "title", "tags", "source_path"])
         rule = {"version": 2, "matchMode": "all", "conditions": [
             {"field": "title", "operator": "equals", "value": "夜航", "caseSensitive": False},
             {"field": "tags", "operator": "contains", "value": "短", "caseSensitive": False},
@@ -182,6 +182,58 @@ class CollectionRuleRepositoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid_field"):
             repo.save_collection_rule(collection_id, enabled=True, rule={"version": 2, "conditions": [
                 {"field": "author", "operator": "contains", "value": "某人", "caseSensitive": False},
+            ]})
+
+    def test_comic_source_path_matches_directory_subtree(self) -> None:
+        repo = self._repo()
+        paths = [
+            r"G:\abc\dfeg\某一话",
+            r"G:\abc\其他\某一话",
+            r"G:\zzz\某一话",
+            r"G:\abc\dfeg",
+            r"G:/abc/dfeg/slash.cbz",
+        ]
+        for path in paths:
+            repo.upsert_comic({
+                "path": path,
+                "title": Path(path).name,
+                "comic_root": r"G:\\",
+                "image_count": 2,
+            })
+        collection_id = repo.create_collection("路径", kind="comic")
+        self.assertEqual(
+            repo.get_collection_rule(collection_id)["availableFields"],
+            ["source_name", "title", "tags", "source_path"],
+        )
+
+        def matched(value: str) -> set[str]:
+            rule = {"version": 2, "matchMode": "all", "conditions": [
+                {"field": "source_path", "operator": "contains", "value": value, "caseSensitive": False},
+            ]}
+            preview = repo.preview_collection_rule(collection_id, enabled=True, rule=rule)
+            return {item["path"] for item in preview["matched"]}
+
+        self.assertEqual(matched("dfeg"), {
+            r"G:\abc\dfeg\某一话",
+            r"G:\abc\dfeg",
+            r"G:/abc/dfeg/slash.cbz",
+        })
+        self.assertEqual(matched("abc"), {
+            r"G:\abc\dfeg\某一话",
+            r"G:\abc\其他\某一话",
+            r"G:\abc\dfeg",
+            r"G:/abc/dfeg/slash.cbz",
+        })
+        self.assertEqual(matched(r"abc/dfeg"), {
+            r"G:\abc\dfeg\某一话",
+            r"G:\abc\dfeg",
+            r"G:/abc/dfeg/slash.cbz",
+        })
+        self.assertNotIn(r"G:\zzz\某一话", matched("abc"))
+        book_collection = repo.create_collection("书", kind="book")
+        with self.assertRaisesRegex(ValueError, "invalid_field"):
+            repo.preview_collection_rule(book_collection, enabled=True, rule={"version": 2, "conditions": [
+                {"field": "source_path", "operator": "contains", "value": "abc", "caseSensitive": False},
             ]})
 
     def test_text_tag_manual_changes_reconcile_immediately_and_survive_rescan(self) -> None:

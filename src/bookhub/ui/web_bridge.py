@@ -334,6 +334,7 @@ def _web_strings() -> dict[str, str]:
         ("collection_rules.field.language", "Language"),
         ("collection_rules.field.tags", "Tags"),
         ("collection_rules.field.series", "Series"),
+        ("collection_rules.field.source_path", "Source path"),
         ("collection_rules.operator.contains", "Contains"),
         ("collection_rules.operator.not_contains", "Does not contain"),
         ("collection_rules.operator.starts_with", "Starts with"),

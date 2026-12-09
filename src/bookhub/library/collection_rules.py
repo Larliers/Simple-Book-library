@@ -13,7 +13,7 @@ COLLECTION_RULE_OPERATORS = frozenset(
 COLLECTION_RULE_FIELDS = {
     "book": ("source_name", "title", "author", "publisher", "language", "tags"),
     "text_novel": ("source_name", "title", "author", "publisher", "language", "tags", "series"),
-    "comic": ("source_name", "title", "tags"),
+    "comic": ("source_name", "title", "tags", "source_path"),
 }
 
 
@@ -83,6 +83,10 @@ def validate_collection_rule(
     return rule
 
 
+def _unify_path_slashes(value: str) -> str:
+    return value.replace("/", "\\")
+
+
 def _matches_condition(source_name: str, condition: dict[str, Any]) -> bool:
     value = str(condition["value"])
     if not value:
@@ -108,6 +112,8 @@ def _matches_condition(source_name: str, condition: dict[str, Any]) -> bool:
 def _condition_values(record: dict[str, Any], kind: str, field: str) -> list[str]:
     if field == "source_name":
         return [source_name_for_record(record, kind)]
+    if field == "source_path":
+        return [_unify_path_slashes(str(record.get("path") or ""))]
     if field != "tags":
         return [str(record.get(field) or "")]
     raw_tags = record.get("tags", record.get("tags_json", []))
@@ -129,13 +135,16 @@ def matches_collection_rule(
     record = source_name if isinstance(source_name, dict) else {"file_name": source_name}
     results = []
     for condition in conditions:
+        active = condition
+        if condition["field"] == "source_path":
+            active = {**condition, "value": _unify_path_slashes(str(condition["value"]))}
         values = [value for value in _condition_values(record, kind, condition["field"]) if value]
         if not values:
             results.append(False)
         elif condition["field"] == "tags" and condition["operator"] == "not_contains":
-            results.append(all(_matches_condition(value, condition) for value in values))
+            results.append(all(_matches_condition(value, active) for value in values))
         else:
-            results.append(any(_matches_condition(value, condition) for value in values))
+            results.append(any(_matches_condition(value, active) for value in values))
     return all(results) if normalized["matchMode"] == "all" else any(results)
 
 

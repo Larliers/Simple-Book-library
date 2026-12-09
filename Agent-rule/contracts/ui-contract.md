@@ -233,7 +233,7 @@ settings payload 必须提供完整的 `shortcutBindings`，十三个固定动�
 ## Collection Rules Extension
 
 - `getCollectionRules()` 返回书籍、Text Novel、Comic 合集摘要；`getCollectionRule(id)` 返回单合集规则、自动成员数与排除项。
-- 单合集详情另返回 `availableFields`；编辑器每条条件提供 `field` 下拉。新规则 version 2，version 1 条件按来源原名显示；切换字段立即使预览 token 失效。
+- 单合集详情另返回 `availableFields`；编辑器每条条件提供 `field` 下拉。新规则 version 2，version 1 条件按来源原名显示；切换字段立即使预览 token 失效。漫画字段在来源原名、标题、标签之后包含 `source_path`（来源文件路径），按已入库路径用现有操作符匹配，比较前统一斜杠；书籍和文本小说的下拉不提供该字段。
 - `previewCollectionRule(id,payloadJson)` 只读校验并返回分页影响列表与 `previewToken`；任一编辑必须丢弃旧 token。
 - `saveCollectionRule(id,payloadJson)` 按数据库中的合集 kind 校验：漫画可直接保存当前配置，不要求 token；书籍与文本小说仍要求与当前配置一致的 token。原子保存规则及成员来源，返回 `collectionPage` / `collectionPageData` 定向缓存；不得广播全量 `resourcesChanged`。
 - 漫画预览仅作建议，提示为「建议先预览当前配置，再确认保存」；修改后清空旧预览但仍可直接保存。无效条件、关闭方式未选和提交中仍禁止保存；设置页与右键弹窗共用此行为。

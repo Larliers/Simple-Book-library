@@ -196,7 +196,7 @@ src/
 - `src/tests/test_comic_preview_pipeline.py`：漫画快扫占位与后台并行补图回归测试（占位复制、压缩替换、原图删除、超大图降采样、排序顺序、GIF/BMP/TIFF 入库与 GIF 首帧封面）。
 - `src/tests/test_cover_grid_settings.py`：封面选中边框归一化（颜色默认空字符串表示跟随皮肤）与 Repository 偏好持久化；`ui_defaults_migration_v1` 只改旧默认值且只跑一次（含 Text Novel Grid/List、Text 规则预览高度/窗口尺寸/预设、随机推荐密度，以及原八项空绑定和新增五项默认快捷键的合法值、冲突、清除、旧配置兼容与重启持久化）；已不再依赖旧 Widgets 页。
 - `src/tests/test_web_bridge_smoke.py`：漫画规则扩展覆盖无预览保存与成员重算、旧令牌不阻塞最新配置、空条件/关闭方式校验及书籍/小说预览要求隔离；Web Bridge / scheme / Text Rules CRUD 冒烟；`NAV_ITEMS` 含图书馆/书籍合集/文本小说/小说合集/漫画/漫画合集/随机推荐/标签管理；验证 Library/Text Novel 排序与系列 payload、持久化、搜索保序及 sort 事件，以及推荐、标签高亮与忽略名单、Quick Add、目录策略、更新、资源格式、合集、漫画、`.imgfolder` 打开路径/角标和 UI 皮肤热切换入口；`saveTextRules` 的 `scanned` 如实反映宿主是否接受扫描；标签/收藏/合集 CRUD 只推受影响资源族且 `partial: true`、网格载荷不含 `info`、详情仍带预览；调用 Node 夹具 `test_interaction_refresh.js`。
-- `src/tests/test_collection_rules.py`：集合规则来源原名与元数据字段匹配、v1/v2 兼容、旧库系列/标签迁移、三类隔离、空值/逐项标签语义、手动/规则双来源、排除生命周期、两种关闭方式、手动/批量标签即时重算及原子回滚、扫描后重算/失败隔离回归。
+- `src/tests/test_collection_rules.py`：集合规则来源原名与元数据字段匹配、漫画来源文件路径子树匹配、v1/v2 兼容、旧库系列/标签迁移、三类隔离、空值/逐项标签语义、手动/规则双来源、排除生命周期、两种关闭方式、手动/批量标签即时重算及原子回滚、扫描后重算/失败隔离回归。
 - `src/tests/test_author_archive.py`：临时 SQLite 作者归档回归；覆盖跨路径、单本、空作者、复用与两类冲突、作者变更和扫描范围、手动成员与排除、关闭两种方式、受管操作保护、预览过期、Bridge 定向缓存及写入失败整批回滚。
 - `src/tests/qa_author_archive_webengine.py`：独立离屏 Qt WebEngine 验收；用临时库检查 Glass/Vaporwave 1100/740/600px 的配置入口、键盘可达性、横向溢出和预览，可选导出截图，不连接真实书库。
 - `src/tests/qa_tag_scroll_webengine.py`：独立离屏 Qt WebEngine 验收；以临时书库检查 Glass/Vaporwave 标签目录在返回按钮、后退快捷键、侧栏切页后的滚动恢复，以及排序与资源范围变化后的复位。
@@ -250,7 +250,7 @@ src/
 - `src/bookhub/library/update_checker.py`：GitHub `/releases/latest` 请求（stdlib urllib）、semver 归一化/比较、`check_for_update()` 返回 `update_available|up_to_date|error` JSON 形字段。
 - `src/bookhub/library/update_check_worker.py`：`UpdateCheckWorker(QThread)` 后台执行更新检查并通过 `result_ready` 信号回传 JSON，避免阻塞 WebEngine UI 线程；不再覆盖 `QThread.finished`，宿主借原生 `finished` 执行 `deleteLater`。
 - `src/bookhub/library/metadata.py`：元数据提取与缩略图生成（WebP，`file://` 路径）；`extract_metadata_by_extension` / `build_thumbnail_by_extension` 显式分派 PDF/EPUB/HTML/MD/FB2/DOCX；`extension_lower` 识别 `.fb2.zip`；`compute_fingerprints` 按策略分级读盘（`size_mtime` 仅 stat、`quick` 前 4MB、`sha256` 整文件）；`build_metadata_tags` 不再把 author/publisher/language 拼进 `tags_json`。
-- `src/bookhub/library/collection_rules.py`：独立集合规则匹配器；v2 条件新增 `field`，v1 自动按来源原名读取；按 Book/Text/Comic kind 限定已存字段，支持五种操作符、逐条件大小写、空值拒绝和标签逐项匹配，不复用 Text Rules。
+- `src/bookhub/library/collection_rules.py`：独立集合规则匹配器；v2 条件新增 `field`，v1 自动按来源原名读取；按 Book/Text/Comic kind 限定已存字段，支持五种操作符、逐条件大小写、空值拒绝和标签逐项匹配，不复用 Text Rules。漫画另有 `source_path`，对已入库 `path` 做现有操作符匹配，比较前把 `/` 与 `\` 视为同一分隔符；书籍和文本小说不能使用该字段。
 - `src/bookhub/library/models.py`：扫描/任务的数据结构定义（含 `TaskCancelled`：由 worker 进度回调抛出、在文件之间停止后台任务；含 `LibraryScanRoot`/`ComicScanRoot`/`TextScanRoot` 可空 `scan_strategy`；`resolve_library_hash_strategy` / `resolve_comic_scan_strategy`——总开关关时忽略根覆盖、开时 NULL 继承全局）；`IMAGE_FOLDER_BOOK_EXTENSION=.imgfolder`；`ScanResult.to_summary()` 输出图片书识别/新增/更新/失效移除指标及历史别名键；`ComicScanRequest.scan_strategy` 全局默认 `snapshot`；`TextScanRequest.hash_strategy` 默认 `quick` 并携带 `encoding_preference`；`ComicScanRequest.title_conflict_policy` / `encoding_preference`；`COMIC_IMAGE_EXTENSIONS` 含 jpg/png/webp/gif/bmp/tif/tiff。
 - `src/bookhub/library/media_sanitizer.py`：封面图消毒；GIF/多帧图 `seek(0)` 后转 RGB PNG。
 - `src/bookhub/library/text_rules/rule_models.py`：Text Novel 规则模型（`ImportRule`/`RuleStep`/`RuleContext`/`RuleResult`，含预览 warning 字段）。

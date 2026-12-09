@@ -3,6 +3,10 @@
 ## 最新记录
 
 ```json
+{"log_id":"worklog-20261209-002","timestamp":"2026-12-09T11:00:00+08:00","actor":"ui-agent","task":"漫画集合规则增加来源文件路径","changes":["漫画规则字段增加 source_path，匹配已入库 path，斜杠统一","下拉文案为来源文件路径，书籍和文本小说不提供该字段","补充子树命中与跨类型拒绝测试"],"affected_files":["src/bookhub/library/collection_rules.py","src/bookhub/ui/web/js/app.js","src/bookhub/ui/web_bridge.py","src/bookhub/i18n/locales/zh-cn.json","src/tests/test_collection_rules.py","Agent-rule/contracts/ui-contract.md","src_construction.md","Agent-rule/logs/history/2026-12-09.md","Agent-rule/logs/decision-log.md","Agent-rule/logs/worklog.md"],"outputs":["test_comic_source_path_matches_directory_subtree 与漫画标题标签测试通过"],"risks":["包括仍是子串，dfeg 也会命中 dfeg_old","未做 Qt WebEngine 下拉点击"],"rollback":"回退本次代码与文案；已保存的 source_path 条件在旧版本会因未知字段被拒绝","next_actions":[]}
+```
+
+```json
 {"log_id":"worklog-20261209-001","timestamp":"2026-12-09T10:45:00+08:00","actor":"ui-agent","task":"修复蒸汽波搜索建议被页头盖住","changes":["蒸汽波顶栏层叠改回 6，侧栏、主区和详情栏保持 1","搜索建议面板改用 --bg-1 实色底，不恢复 backdrop-filter","在结构说明原位置补上这两句"],"affected_files":["src/bookhub/ui/web/css/skins/vaporwave/layout.css","src/bookhub/ui/web/css/skins/vaporwave/components.css","src_construction.md","Agent-rule/logs/history/2026-12-09.md","Agent-rule/logs/decision-log.md","Agent-rule/logs/worklog.md"],"outputs":["real-dom-preview：修复前顶栏与主区 z-index 同为 1，页标题画在建议行之上，底色 alpha 0.72","修复后蒸汽波日间底色 rgb(48, 34, 77)、夜间 rgb(33, 19, 62)，alpha 为 1，建议行盖住页标题","玻璃主题仍为顶栏 z-index 6、底色 rgba(255,255,255,0.58) 加 blur(24px)"],"risks":["未做 Qt WebEngine 实机点击；预览页加载的是同一份生产 CSS"],"rollback":"回退这两处 CSS 即可，无数据变更","next_actions":[]}
 ```
 
