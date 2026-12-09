@@ -288,8 +288,8 @@ src/
 - `src/bookhub/ui/web/css/skins/vaporwave/fonts.css`：蒸汽波 @font-face，五个 `../../../fonts/` URL 从 `css/skins/vaporwave/` 正确解析到 `web/fonts/` 本地 woff2。
 - `src/bookhub/ui/web/css/skins/vaporwave/tokens.css`：蒸汽波 day/night token（Sora/Space Mono 语义变量）。
 - `src/bookhub/ui/web/css/skins/vaporwave/background.css`：vw-scene 大气渐变 + CRT 扫描线（已移除太阳/动态透视网格）；night 子选择器微调。
-- `src/bookhub/ui/web/css/skins/vaporwave/layout.css`：蒸汽波 z-index 层叠（不改生产 grid）。
-- `src/bookhub/ui/web/css/skins/vaporwave/components.css`：蒸汽波组件重皮肤；与 Glass 同步网格间距/选中描边变量（缺省为霓虹青）、详情区 `clamp()` 与 2560 断点，以及列表固定布局/单行省略、建议项高亮、Toast 类型色与徽标；与 Glass 保持资源多选勾选标识、批量弹窗/分组/选中合集、标签、推荐及快捷键结构一致，使用霓虹焦点描边与 Space Mono；`.brand-catalog` 沿用副标题的等宽弱色，行高 1.45 并允许换行；`.brand-title` 作为按钮时只清底色，保留标题渐变。
+- `src/bookhub/ui/web/css/skins/vaporwave/layout.css`：蒸汽波 z-index 层叠（不改生产 grid）。顶栏单独为 6，搜索建议因此画在主区和详情栏之上；侧栏、主区、详情栏仍为 1。
+- `src/bookhub/ui/web/css/skins/vaporwave/components.css`：蒸汽波组件重皮肤；与 Glass 同步网格间距/选中描边变量（缺省为霓虹青）、详情区 `clamp()` 与 2560 断点，以及列表固定布局/单行省略、建议项高亮、Toast 类型色与徽标；搜索建议面板使用 `--bg-1` 实色底，页头不会透出，且不启用 backdrop-filter；与 Glass 保持资源多选勾选标识、批量弹窗/分组/选中合集、标签、推荐及快捷键结构一致，使用霓虹焦点描边与 Space Mono；`.brand-catalog` 沿用副标题的等宽弱色，行高 1.45 并允许换行；`.brand-title` 作为按钮时只清底色，保留标题渐变。
 - `src/bookhub/ui/web/js/qwebchannel.js`：Qt 官方 `qwebchannel.js` 原样内置（从 Qt 资源导出）。
 - `requirements-dev.txt`：开发/测试依赖（`pytest==8.3.5`）；运行依赖仍见根目录 `requirements.txt`。
 

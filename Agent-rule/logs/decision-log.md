@@ -2,6 +2,10 @@
 
 ## 最新决策
 ```json
+{"decision_id":"decision-20261209-001","timestamp":"2026-12-09T10:45:00+08:00","owner":"ui-agent","title":"蒸汽波搜索建议用实色底，不恢复实时模糊","context":"蒸汽波 layout 把顶栏和主区都压成 z-index 1，后绘制的页头盖住搜索建议；建议面板又只有 72% 的 --glass，且蒸汽波 .glass 没有模糊","options":["只抬高顶栏","抬高顶栏并给建议层加 backdrop-filter","抬高顶栏，建议面板改用随昼夜变化的 --bg-1 实色"],"decision":"顶栏恢复 z-index 6。建议面板背景改为 var(--bg-1)。不给顶栏或建议层加 backdrop-filter","rationale":["子元素的 z-index 出不了顶栏的层叠上下文，必须先让顶栏高于主区","实色底能挡住 38px 页标题，日间 #30224D、夜间 #21133E","封面网格上的实时模糊曾造成整块闪烁，浮动菜单在蒸汽波里已经用实色而不是模糊"],"impact":["只改蒸汽波 layout.css 与 components.css","玻璃主题的模糊建议层保持原样"],"rollback":"回退这两处 CSS"}
+```
+
+```json
 {"decision_id":"decision-20261120-001","timestamp":"2026-11-20T21:30:00+08:00","owner":"ui-agent","title":"侧栏大标题的自定义名称单独持久化","context":"用户要点击「书架」后改名，并在之后一直显示自定义文本","options":["只改当前会话","写入 app_settings，空白恢复默认文案，超过 32 字拒绝"],"decision":"使用 sidebar_title。空字符串显示 sidebar.title。setSidebarTitle 去掉首尾空白和换行，超长不写库。窗口标题保持不变","rationale":["名称属于这本书库的偏好，应跟其他界面设置一起留下","空白是明确的恢复默认方式，避免改完无法回到「书架」","侧栏宽度有限，32 字足够且仍会换行"],"impact":["不建表","旧版本忽略未知设置键"],"rollback":"回退代码与文案；已写入的 sidebar_title 可留在库中"}
 ```
 

@@ -3,6 +3,10 @@
 ## 最新记录
 
 ```json
+{"log_id":"worklog-20261209-001","timestamp":"2026-12-09T10:45:00+08:00","actor":"ui-agent","task":"修复蒸汽波搜索建议被页头盖住","changes":["蒸汽波顶栏层叠改回 6，侧栏、主区和详情栏保持 1","搜索建议面板改用 --bg-1 实色底，不恢复 backdrop-filter","在结构说明原位置补上这两句"],"affected_files":["src/bookhub/ui/web/css/skins/vaporwave/layout.css","src/bookhub/ui/web/css/skins/vaporwave/components.css","src_construction.md","Agent-rule/logs/history/2026-12-09.md","Agent-rule/logs/decision-log.md","Agent-rule/logs/worklog.md"],"outputs":["real-dom-preview：修复前顶栏与主区 z-index 同为 1，页标题画在建议行之上，底色 alpha 0.72","修复后蒸汽波日间底色 rgb(48, 34, 77)、夜间 rgb(33, 19, 62)，alpha 为 1，建议行盖住页标题","玻璃主题仍为顶栏 z-index 6、底色 rgba(255,255,255,0.58) 加 blur(24px)"],"risks":["未做 Qt WebEngine 实机点击；预览页加载的是同一份生产 CSS"],"rollback":"回退这两处 CSS 即可，无数据变更","next_actions":[]}
+```
+
+```json
 {"log_id":"worklog-20261120-001","timestamp":"2026-11-20T21:30:00+08:00","actor":"ui-agent","task":"侧栏书架标题可点击改名","changes":["app_settings.sidebar_title 保存自定义标题，空白恢复默认，超过 32 字拒绝","setSidebarTitle 成功后推送 settings，启动载荷带 sidebarTitle","侧栏大标题改为按钮，点击沿用现有改名窗口，Enter 确认","同步 UI 合同、角色说明与结构说明"],"affected_files":["src/bookhub/library/repository.py","src/bookhub/ui/web_bridge.py","src/bookhub/ui/web/js/app.js","src/bookhub/ui/web/index.html","src/bookhub/ui/web/css/skins/glass/components.css","src/bookhub/ui/web/css/skins/vaporwave/components.css","src/bookhub/i18n/locales/zh-cn.json","src/tests/test_web_bridge_smoke.py","Agent-rule/agents/ui-agent.md","Agent-rule/contracts/ui-contract.md","src_construction.md","Agent-rule/logs/history/2026-11-20.md","Agent-rule/logs/decision-log.md","Agent-rule/logs/worklog.md"],"outputs":["test_sidebar_title_persists_and_rejects_overlong_text 与 bootstrap 冒烟通过","node --check app.js 与 test_interaction_refresh.js 通过"],"risks":["未做 Qt WebEngine 实机点击验收","自定义名称只改侧栏大标题，不改窗口标题"],"rollback":"回退本次代码与文案即可；已保存的 sidebar_title 留在 app_settings，旧版本会忽略该键","next_actions":[]}
 ```
 

@@ -178,6 +178,7 @@
 .suggestions {
   position: absolute; left: 12px; top: 66px; width: min(620px, calc(100% - 24px));
   padding: 8px; border-radius: var(--radius); display: none; box-shadow: var(--shadow);
+  background: var(--bg-1);
   z-index: 8; max-height: 60vh; overflow: auto;
 }
 .suggestions.open { display: block; animation: fadeSlideDown 180ms ease; }
