@@ -17,7 +17,12 @@ from PySide6.QtGui import QDesktopServices
 from bookhub.i18n import tr
 from bookhub.version import APP_VERSION
 from bookhub.library.collection_rules import normalize_collection_rule
-from bookhub.library.models import IMAGE_FOLDER_BOOK_EXTENSION
+from bookhub.library.models import (
+    COMIC_MEDIA_KIND_IMAGE_FOLDER,
+    COMIC_MEDIA_KIND_VIDEO,
+    IMAGE_FOLDER_BOOK_EXTENSION,
+    format_media_duration,
+)
 from bookhub.library.repository import (
     ARCHIVE_PRESET_TEXT_NOVEL_AUTHOR,
     AUTHOR_ARCHIVE_ENABLED_SETTING,
@@ -267,6 +272,34 @@ def _web_strings() -> dict[str, str]:
         ("settings.nav.collection_rules", "Collection Rules"),
         ("settings.nav.auto_archive", "Auto Archive"),
         ("settings.nav.ignored_tags", "Ignored Tags"),
+        ("settings.nav.experimental", "Experimental"),
+        ("settings.experimental.title", "Experimental Extensions"),
+        ("settings.experimental.description", "These features are still under evaluation and may change between versions. Everything here is off by default, and turning an extension off never deletes data that was already indexed."),
+        ("settings.experimental.video_scan", "Recognize videos in comic folders"),
+        ("settings.experimental.video_scan_hint", "Treat mp4 / mkv / webm / mov / avi / m4v / wmv / flv files anywhere inside a comic root as comic entries with their own first-frame cover. A comic scan is required before new videos appear."),
+        ("settings.experimental.scan_now", "Scan comics now"),
+        ("settings.experimental.freeze_note", "Turned off. Indexed videos stay in the database but are hidden, and comic scans skip video files. Turn it on and scan again to bring them back."),
+        ("settings.experimental.coming_soon", "Coming soon"),
+        ("settings.experimental.coming_soon_hint", "Planned experimental features. Only listed here to validate the layout."),
+        ("settings.experimental.coming.cbz_video", "Videos inside CBZ archives"),
+        ("settings.experimental.coming.cbz_video_hint", "Extract video members from CBZ files and play them from a temporary folder. Needs a size and cleanup policy first."),
+        ("settings.experimental.coming.subtitles", "Subtitle track extraction"),
+        ("settings.experimental.coming.subtitles_hint", "Index embedded subtitle tracks as searchable text so videos can be found by more than their title."),
+        ("comic.segment.comic", "Comics"),
+        ("comic.segment.video", "Videos"),
+        ("comic.segment.comic_count", "Comics {count}"),
+        ("comic.segment.video_count", "Videos {count}"),
+        ("comic.video.meta", "Video · {duration}"),
+        ("comic.video.duration", "Duration"),
+        ("comic.video.resolution", "Resolution"),
+        ("comic.video.play", "Play"),
+        ("comic.video.empty", "No videos in this library yet. Enable the experimental video extension and scan a comic root."),
+        ("comic.video.thumbnail_pending", "Generating cover…"),
+        ("comic.video.frame_failed", "First frame unavailable"),
+        ("comic.video.frame_failed_hint", "The bundled decoder could not read a frame from this file. The entry still plays; the card keeps a placeholder cover."),
+        ("menu.play_video", "Play Video"),
+        ("page.count.with_videos", "{count} items · {videos} videos"),
+        ("sidebar.catalog_count_with_videos", "Collected {books} books, {novels} plain-text novels, {comics} comics, {videos} videos"),
         ("settings.ignored_tags.title", "Ignored Tags"),
         ("settings.ignored_tags.description", "These tags stay on each book, but they are hidden from the tag directory. Lists, details, search, and Quick Add still show them."),
         ("settings.ignored_tags.empty", "No ignored tags yet. Right-click a tag in the directory to ignore it."),
@@ -701,7 +734,24 @@ class UiBridge(QObject):
             info_text=str(record.get("info_text") or "") or None,
             cover_image_path=str(record.get("cover_image_path") or "") or None,
             image_count=int(record.get("image_count") or 0),
+            media_kind=str(record.get("media_kind") or ""),
+            duration_ms=int(record.get("duration_ms") or 0),
+            media_width=int(record.get("media_width") or 0),
+            media_height=int(record.get("media_height") or 0),
+            media_mtime=max(int(record.get("folder_modified_at") or 0), int(record.get("folder_mtime") or 0)),
         )
+
+    def _comic_video_sort_order(self) -> str:
+        """Video segment order; falls back when the repository predates the setting."""
+        getter = getattr(self._repo, "get_comic_video_sort_order", None)
+        if not callable(getter):
+            return "folder_name_asc"
+        try:
+            value = str(getter() or "").strip().lower()
+        except Exception:  # noqa: BLE001
+            return "folder_name_asc"
+        allowed = {"folder_mtime_asc", "folder_mtime_desc", "folder_name_asc", "folder_name_desc"}
+        return value if value in allowed else "folder_name_asc"
 
     def _search_vm_for_context(self, context: str) -> tuple[LibraryViewModel, str]:
         if context == PAGE_TEXT:
@@ -711,6 +761,21 @@ class UiBridge(QObject):
         if context == PAGE_COMIC_COLLECTIONS:
             return self._comic_collection_vm, PAGE_COMIC_COLLECTIONS
         return self._library_vm, PAGE_LIBRARY
+
+    @staticmethod
+    def _sort_video_items(items: list[Any], order: str) -> list[Any]:
+        """Video segment ordering; mirrors ``repository._comic_order_clause``."""
+        normalized = str(order or "").strip().lower()
+        if normalized == "folder_mtime_asc":
+            return sorted(items, key=lambda i: (int(getattr(i, "media_mtime", 0) or 0), str(i.title or "").lower()))
+        if normalized == "folder_mtime_desc":
+            return sorted(
+                items,
+                key=lambda i: (-int(getattr(i, "media_mtime", 0) or 0), str(i.title or "").lower()),
+            )
+        if normalized == "folder_name_desc":
+            return sorted(items, key=lambda i: str(i.title or "").lower(), reverse=True)
+        return sorted(items, key=lambda i: str(i.title or "").lower())
 
     # ---- cover url -----------------------------------------------------
     def _cover_url(self, *candidates: str | None, require_existing: bool = False) -> str | None:
@@ -773,17 +838,25 @@ class UiBridge(QObject):
 
     def _comic_payload(self, row: dict[str, Any], *, include_info: bool = False) -> dict[str, Any]:
         count = int(row.get("image_count") or 0)
+        media_kind = str(row.get("media_kind") or COMIC_MEDIA_KIND_IMAGE_FOLDER)
+        duration_ms = int(row.get("duration_ms") or 0)
+        media_width = int(row.get("media_width") or 0)
+        media_height = int(row.get("media_height") or 0)
         payload = {
             "id": row.get("resource_id", ""),
             "title": row.get("title") or Path(str(row.get("path") or "")).name or "Comic",
             "author": "",
             "tags": self._row_tags(row),
             "path": row.get("path") or "",
-            "type": "comic_folder",
+            "type": "comic_folder" if media_kind != COMIC_MEDIA_KIND_VIDEO else "comic_video",
+            "mediaKind": media_kind,
             **self._comic_cover_urls(row.get("thumbnail_path"), row.get("cover_image_path")),
             "coverImage": str(row.get("cover_image_path") or ""),
-            "meta": tr("comic.meta.images", "{count} images").format(count=count),
+            "meta": self._comic_meta_text(media_kind, count, duration_ms),
             "imageCount": count,
+            "durationMs": duration_ms,
+            "mediaWidth": media_width,
+            "mediaHeight": media_height,
         }
         if include_info:
             payload["info"] = str(row.get("info_text") or "")
@@ -791,18 +864,35 @@ class UiBridge(QObject):
 
     def _comic_item_payload(self, item) -> dict[str, Any]:
         count = int(item.image_count or 0)
+        media_kind = str(getattr(item, "media_kind", "") or COMIC_MEDIA_KIND_IMAGE_FOLDER)
+        duration_ms = int(getattr(item, "duration_ms", 0) or 0)
+        media_width = int(getattr(item, "media_width", 0) or 0)
+        media_height = int(getattr(item, "media_height", 0) or 0)
         return {
             "id": item.resource_id,
             "title": item.title,
             "author": "",
             "tags": list(item.tags or []),
             "path": item.path or "",
-            "type": "comic_folder",
+            "type": "comic_folder" if media_kind != COMIC_MEDIA_KIND_VIDEO else "comic_video",
+            "mediaKind": media_kind,
             **self._comic_cover_urls(item.thumbnail_path, item.cover_image_path),
             "coverImage": str(item.cover_image_path or ""),
-            "meta": tr("comic.meta.images", "{count} images").format(count=count),
+            "meta": self._comic_meta_text(media_kind, count, duration_ms),
             "imageCount": count,
+            "durationMs": duration_ms,
+            "mediaWidth": media_width,
+            "mediaHeight": media_height,
         }
+
+    @staticmethod
+    def _comic_meta_text(media_kind: str, image_count: int, duration_ms: int) -> str:
+        """Video rows show their runtime; folders/CBZ keep the image count."""
+        if media_kind == COMIC_MEDIA_KIND_VIDEO:
+            return tr("comic.video.meta", "Video · {duration}").format(
+                duration=format_media_duration(duration_ms),
+            )
+        return tr("comic.meta.images", "{count} images").format(count=image_count)
 
     def _item_payload(self, item) -> dict[str, Any]:
         author = str(item.author or "")
@@ -852,22 +942,38 @@ class UiBridge(QObject):
         return {"mode": "grid_or_list", "items": []}
 
     def _comic_page_payload(self, rows: list[dict[str, Any]], *, favorite: bool) -> dict[str, Any]:
-        return {
-            "mode": "comic",
-            "viewMode": self._repo.get_comic_view_mode(),
-            "pageSize": self._repo.get_comic_page_size(),
-            "sort": self._repo.get_comic_sort_order_fav() if favorite else self._repo.get_comic_sort_order_main(),
-            "items": [self._comic_payload(r) for r in rows],
-        }
+        return self._comic_page_payload_from_items(
+            [self._comic_record_to_item(row) for row in rows],
+            favorite=favorite,
+        )
 
-    def _comic_page_payload_from_items(self, items, *, favorite: bool) -> dict[str, Any]:
-        return {
+    def _comic_page_payload_from_items(self, items, *, favorite: bool, split_videos: bool = True) -> dict[str, Any]:
+        """Comic page payload split into manga items and experimental video items.
+
+        Videos share the ``comics`` table (``media_kind='video'``) and the same sort
+        preference, so search/sort stay single-sourced; only the rendered segment differs.
+        Collection details pass ``split_videos=False`` to keep the historical mixed grid.
+        """
+        comic_items = [item for item in items if str(getattr(item, "media_kind", "") or "") != COMIC_MEDIA_KIND_VIDEO]
+        video_items = [item for item in items if str(getattr(item, "media_kind", "") or "") == COMIC_MEDIA_KIND_VIDEO]
+        video_sort = self._comic_video_sort_order()
+        video_items = self._sort_video_items(video_items, video_sort)
+        payload = {
             "mode": "comic",
             "viewMode": self._repo.get_comic_view_mode(),
             "pageSize": self._repo.get_comic_page_size(),
             "sort": self._repo.get_comic_sort_order_fav() if favorite else self._repo.get_comic_sort_order_main(),
-            "items": [self._comic_item_payload(i) for i in items],
+            "videoSort": video_sort,
+            "videoCount": len(video_items),
+            "comicCount": len(comic_items),
         }
+        if split_videos:
+            payload["items"] = [self._comic_item_payload(i) for i in comic_items]
+            payload["videoItems"] = [self._comic_item_payload(i) for i in video_items]
+        else:
+            payload["items"] = [self._comic_item_payload(i) for i in items]
+            payload["videoItems"] = []
+        return payload
 
     def _collections_payload(self, page: str) -> dict[str, Any]:
         kind = _kind_for_page(page)
@@ -886,7 +992,8 @@ class UiBridge(QObject):
                 if kind == COLLECTION_KIND_COMIC:
                     self._refresh_comic_collection_vm()
                     items = self._comic_collection_vm.filtered_resources(include_missing=False)
-                    payload = self._comic_page_payload_from_items(items, favorite=True)
+                    # Collection details keep the historical mixed grid (video cards included).
+                    payload = self._comic_page_payload_from_items(items, favorite=True, split_videos=False)
                     payload["collectionId"] = int(cid)
                     payload["collectionName"] = name
                     return payload
@@ -982,6 +1089,8 @@ class UiBridge(QObject):
             "comicPlaceholderCopy": repo.get_comic_placeholder_copy_enabled(),
             "autoGenerateComicThumbs": repo.get_auto_generate_comic_thumbnails_after_scan(),
             "comicThumbnailWorkers": repo.get_comic_thumbnail_workers_raw(),
+            # Experimental extensions (default off).
+            "comicVideoScanEnabled": repo.get_comic_video_scan_enabled(),
             "libraryRoots": repo.list_roots_with_strategy(),
             "comicRoots": repo.list_comic_roots_with_strategy(),
             "textRoots": repo.list_text_roots_with_rules(),
@@ -1167,6 +1276,12 @@ class UiBridge(QObject):
             self._emit_sort_event()
         return json.dumps(self._page_resources(page), ensure_ascii=False)
 
+    @Slot(str, result=str)
+    def setComicVideoSort(self, order: str) -> str:
+        """Experimental video segment order (independent from the manga segment)."""
+        self._repo.set_comic_video_sort_order(order)
+        return json.dumps(self._page_resources(PAGE_COMIC), ensure_ascii=False)
+
     # ---- detail --------------------------------------------------------
     @Slot(str, str, result=str)
     def getDetail(self, page: str, resource_id: str) -> str:
@@ -1216,6 +1331,7 @@ class UiBridge(QObject):
             record = {
                 "path": detail.get("path") or "",
                 "cover_image_path": detail.get("coverImage") or "",
+                "media_kind": detail.get("mediaKind") or "",
             }
             resolved = resolve_comic_open_path(self._repo.preview_dir, record)
             target = str(resolved) if resolved else str(detail.get("path") or "")

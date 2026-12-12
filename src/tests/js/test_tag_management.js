@@ -288,7 +288,15 @@ State.tagCatalogScrollTop = 250;
 invalidateTagManager(false);
 assert.strictEqual(State.tagCatalogScrollTop, 0, "catalog invalidation resets the directory position");
 
-assert.strictEqual(SETTINGS_SECTIONS[SETTINGS_SECTIONS.length - 1][0], "ignored_tags");
+const settingsSectionIds = SETTINGS_SECTIONS.map(([id]) => id);
+assert.ok(settingsSectionIds.includes("ignored_tags"), "ignored tags stays in the settings nav");
+// Experimental extensions are appended after ignored tags by design (2026-12 video scan).
+assert.strictEqual(settingsSectionIds[settingsSectionIds.length - 1], "experimental");
+assert.strictEqual(
+  settingsSectionIds.indexOf("experimental"),
+  settingsSectionIds.indexOf("ignored_tags") + 1,
+  "experimental comes right after ignored tags"
+);
 
 const menu = document.getElementById("contextMenu");
 clear(menu);

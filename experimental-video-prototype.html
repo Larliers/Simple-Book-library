@@ -1,0 +1,1346 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <meta name="prototype-status" content="experimental-video-scan-draft-2026-12-12">
+  <!-- 单文件原型：全虚构数据，不访问本地书库，不写入磁盘。用于确认「实验性拓展 · 漫画视频识别」的视觉与交互。 -->
+  <title>实验性拓展 · 漫画视频识别 交互原型 · Simple Book Library</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --font: "Sora", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+      --mono: "Space Mono", "Cascadia Code", Consolas, monospace;
+      --radius: 10px;
+      --radius-sm: 6px;
+      --dur: 180ms;
+    }
+
+    /* ---------- Vaporwave（默认，与用户截图一致的深紫霓虹） ---------- */
+    body[data-skin="vaporwave"] {
+      --bg-0: #251742;
+      --bg-1: #2a1848;
+      --surface: rgba(48, 34, 77, .78);
+      --surface-soft: rgba(42, 28, 72, .62);
+      --surface-strong: rgba(55, 40, 88, .92);
+      --control: rgba(48, 34, 77, .92);
+      --ink: #EADDFF;
+      --muted: #DABFCC;
+      --faint: #B967FF;
+      --line: rgba(255, 113, 206, .34);
+      --line-cyan: rgba(1, 205, 254, .3);
+      --accent: #FF71CE;
+      --accent-2: #01CDFE;
+      --accent-ink: #600049;
+      --ok: #00E38E;
+      --warn: #FFD166;
+      --danger: #FF2DA6;
+      --shadow: 4px 4px 0 #B967FF;
+      --shadow-soft: 2px 2px 0 rgba(185, 103, 255, .55);
+      --glow: 0 0 18px rgba(255, 113, 206, .22);
+      --body-bg:
+        radial-gradient(1100px 620px at 76% -12%, rgba(1, 205, 254, .18), transparent 62%),
+        radial-gradient(880px 540px at 12% 108%, rgba(185, 103, 255, .26), transparent 64%),
+        linear-gradient(160deg, #2C1B51, #251742 46%, #1D1038);
+      --video-bg: linear-gradient(150deg, #1b0f33, #2b1a4c);
+    }
+
+    /* ---------- Glass（日间玻璃拟态） ---------- */
+    body[data-skin="glass"] {
+      color-scheme: light;
+      --bg-0: #eef5f7;
+      --bg-1: #dfeaf3;
+      --surface: rgba(255, 255, 255, .6);
+      --surface-soft: rgba(255, 255, 255, .34);
+      --surface-strong: rgba(255, 255, 255, .84);
+      --control: rgba(255, 255, 255, .72);
+      --ink: #1a2533;
+      --muted: #607085;
+      --faint: #8795a8;
+      --line: rgba(255, 255, 255, .7);
+      --line-cyan: rgba(100, 126, 154, .24);
+      --accent: #3977c2;
+      --accent-2: #11a5a2;
+      --accent-ink: #ffffff;
+      --ok: #1f8a63;
+      --warn: #b0781a;
+      --danger: #bc4545;
+      --shadow: 0 22px 70px rgba(56, 76, 100, .18);
+      --shadow-soft: 0 12px 32px rgba(60, 82, 105, .12);
+      --glow: none;
+      --body-bg:
+        radial-gradient(circle at 14% 9%, rgba(255, 255, 255, .92) 0 10%, transparent 24%),
+        radial-gradient(circle at 90% 18%, rgba(154, 205, 224, .46) 0 9%, transparent 26%),
+        radial-gradient(circle at 72% 86%, rgba(255, 218, 160, .48) 0 8%, transparent 26%),
+        linear-gradient(135deg, #eef5f7, #dfeaf3 52%, #f6efe5);
+      --video-bg: linear-gradient(150deg, #1a2230, #2d3b4e);
+    }
+
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      background: var(--body-bg);
+      color: var(--ink);
+      font-family: var(--font);
+      font-size: 14px;
+      -webkit-font-smoothing: antialiased;
+    }
+    button { font: inherit; color: inherit; cursor: pointer; border: 0; background: transparent; }
+    button:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; }
+    h1, h2, h3, h4, p { margin: 0; }
+    ul { margin: 0; padding: 0; list-style: none; }
+
+    /* ---------- 原型工具栏 ---------- */
+    .proto-bar {
+      position: sticky; top: 0; z-index: 40;
+      display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+      padding: 10px 18px;
+      background: var(--surface-strong);
+      border-bottom: 1px solid var(--line);
+      backdrop-filter: blur(14px);
+    }
+    .proto-title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+    .proto-title strong { font-size: 14px; }
+    .proto-title span { color: var(--muted); font-size: 12px; }
+    .proto-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .proto-tools .group-label { color: var(--muted); font-size: 11px; font-family: var(--mono); text-transform: uppercase; letter-spacing: .06em; }
+
+    .segmented {
+      display: inline-flex; gap: 2px; padding: 3px;
+      border: 1px solid var(--line-cyan); border-radius: var(--radius-sm);
+      background: var(--surface-soft);
+    }
+    .segmented button {
+      min-width: 44px; height: 30px; padding: 0 12px;
+      border-radius: 4px; color: var(--muted);
+      font-family: var(--mono); font-size: 11px; letter-spacing: .04em;
+      transition: color var(--dur), background var(--dur), box-shadow var(--dur);
+    }
+    .segmented button.active {
+      color: var(--accent-ink);
+      background: var(--accent);
+      font-weight: 700;
+      box-shadow: var(--shadow-soft);
+    }
+    body[data-skin="glass"] .segmented button.active { color: var(--ink); background: var(--control); box-shadow: 0 6px 16px rgba(74, 95, 120, .12); }
+
+    /* ---------- 画板导航 ---------- */
+    .board-nav {
+      display: flex; gap: 8px; flex-wrap: wrap;
+      padding: 14px 18px 0; max-width: 1680px; margin: 0 auto;
+    }
+    .board-nav button {
+      padding: 8px 14px; border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--surface-soft);
+      color: var(--muted);
+      font-size: 12.5px;
+      transition: all var(--dur);
+    }
+    .board-nav button:hover { color: var(--ink); background: var(--surface); }
+    .board-nav button.active {
+      color: var(--accent-ink); background: var(--accent); border-color: transparent;
+      box-shadow: var(--shadow-soft); font-weight: 700;
+    }
+    body[data-skin="glass"] .board-nav button.active { color: #fff; }
+
+    /* ---------- 画板 ---------- */
+    .board {
+      display: none;
+      max-width: 1680px; margin: 0 auto; padding: 14px 18px 40px;
+    }
+    .board.active { display: block; animation: fadeUp 220ms ease both; }
+    @keyframes fadeUp { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+    .board-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 12px; }
+    .board-head h2 { font-size: 17px; }
+    .board-head p { color: var(--muted); font-size: 12.5px; margin-top: 4px; line-height: 1.6; max-width: 78ch; }
+    .board-tag {
+      padding: 3px 9px; border-radius: 999px; font-size: 11px; font-family: var(--mono);
+      color: var(--accent-2); border: 1px solid var(--line-cyan); background: var(--surface-soft);
+      white-space: nowrap;
+    }
+
+    /* ---------- 应用外壳 ---------- */
+    /* 显式命名网格区域：三个子块（topbar / main-stage / detail）各就各位，
+       避免靠 grid-row/span 自动排布把主区挤进详情列。 */
+    .app-shell {
+      display: grid;
+      grid-template-columns: 216px minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr);
+      grid-template-areas:
+        "sidebar topbar"
+        "sidebar stage";
+      gap: 12px;
+      padding: 12px;
+      border-radius: var(--radius);
+      border: 1px solid var(--line);
+      background: var(--surface-soft);
+      box-shadow: var(--shadow);
+    }
+    .app-shell.compact {
+      grid-template-columns: 216px minmax(0, 1fr) 268px;
+      grid-template-areas:
+        "sidebar topbar topbar"
+        "sidebar stage detail";
+    }
+    .app-shell.tall { min-height: 620px; }
+
+    .sidebar {
+      grid-area: sidebar;
+      display: flex; flex-direction: column; gap: 14px;
+      padding: 14px 12px;
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+      border: 1px solid var(--line-cyan);
+    }
+    .brand-title { font-size: 22px; font-weight: 800; letter-spacing: .02em; }
+    .brand-sub { color: var(--faint); font-size: 11px; font-family: var(--mono); text-transform: uppercase; letter-spacing: .08em; margin-top: 2px; }
+    .brand-count { color: var(--muted); font-size: 11.5px; line-height: 1.5; margin-top: 6px; }
+    .side-list { display: flex; flex-direction: column; gap: 2px; }
+    .side-list button {
+      display: flex; align-items: center; gap: 8px;
+      padding: 8px 10px; border-radius: var(--radius-sm);
+      color: var(--muted); font-size: 13px; text-align: left;
+    }
+    .side-list button:hover { background: var(--surface-soft); color: var(--ink); }
+    .side-list button.active { color: var(--ink); background: var(--surface-strong); box-shadow: inset 3px 0 0 var(--accent); font-weight: 700; }
+    .side-spacer { flex: 1; }
+    .side-actions { display: flex; flex-direction: column; gap: 8px; }
+
+    .topbar {
+      grid-area: topbar;
+      display: flex; align-items: center; gap: 12px;
+      padding: 10px 14px; border-radius: var(--radius-sm);
+      border: 1px solid var(--line-cyan); background: var(--surface);
+      min-width: 0;
+    }
+    .search-fake {
+      flex: 1; min-width: 120px; height: 34px; display: flex; align-items: center; gap: 8px;
+      padding: 0 12px; border-radius: var(--radius-sm);
+      border: 1px solid var(--line-cyan); background: var(--surface-soft);
+      color: var(--muted); font-size: 12.5px;
+    }
+
+    .main-stage {
+      grid-area: stage;
+      display: flex; flex-direction: column; gap: 12px; min-height: 0; min-width: 0;
+      padding: 14px; border-radius: var(--radius-sm);
+      border: 1px solid var(--line-cyan); background: var(--surface);
+    }
+    .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .title-stack h1 { font-size: 30px; line-height: 1.05; letter-spacing: -.01em; }
+    .subtitle { margin-top: 6px; color: var(--muted); font-size: 12.5px; }
+    .page-head-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+    .page-sort { display: flex; align-items: center; gap: 8px; }
+    .small-note { color: var(--muted); font-size: 11.5px; }
+    .sort-select {
+      display: inline-flex; align-items: center; gap: 10px;
+      min-width: 200px; height: 32px; padding: 0 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--line-cyan); background: var(--control); color: var(--ink);
+      font-size: 12.5px;
+    }
+    .sort-select::after { content: "▾"; margin-left: auto; color: var(--muted); }
+
+    .primary-btn {
+      height: 32px; padding: 0 14px; border-radius: var(--radius-sm);
+      background: var(--accent); color: var(--accent-ink); font-weight: 700; font-size: 12.5px;
+      box-shadow: var(--shadow-soft);
+    }
+    body[data-skin="glass"] .primary-btn { color: #fff; }
+    .ghost-btn {
+      height: 32px; padding: 0 14px; border-radius: var(--radius-sm);
+      border: 1px solid var(--line); background: var(--surface-soft); color: var(--ink); font-size: 12.5px;
+    }
+    .ghost-btn:hover { background: var(--surface); }
+
+    /* ---------- 视频网格（16:9 横卡） ---------- */
+    .video-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+      gap: var(--card-gap, 18px);
+    }
+    .video-card {
+      position: relative; display: flex; flex-direction: column; gap: 7px;
+      padding: 0; text-align: left; border-radius: var(--radius-sm);
+      transition: transform var(--dur);
+    }
+    .video-card:hover { transform: translateY(-3px); }
+    .video-frame {
+      position: relative; width: 100%; aspect-ratio: 16 / 9;
+      border-radius: var(--radius-sm); overflow: hidden;
+      background: var(--video-bg);
+      border: 1px solid var(--line-cyan);
+      box-shadow: var(--shadow-soft);
+      outline: 2px solid transparent; outline-offset: 3px;
+      transition: outline-color var(--dur), box-shadow var(--dur);
+    }
+    .video-card:hover .video-frame { box-shadow: var(--shadow); }
+    .video-card.selected .video-frame { outline-color: var(--accent); }
+    .video-frame img { width: 100%; height: 100%; object-fit: contain; display: block; }
+    .video-frame.contain-cover img { object-fit: cover; }
+    .video-badge {
+      position: absolute; top: 6px; left: 6px; z-index: 2;
+      padding: 2px 7px; border-radius: 999px;
+      font-family: var(--mono); font-size: 9.5px; font-weight: 700; letter-spacing: .09em;
+      color: #150a2a; background: var(--accent-2);
+    }
+    body[data-skin="glass"] .video-badge { color: #06232a; }
+    .video-duration {
+      position: absolute; right: 6px; bottom: 6px; z-index: 2;
+      padding: 2px 6px; border-radius: 4px;
+      font-family: var(--mono); font-size: 10.5px; font-variant-numeric: tabular-nums;
+      color: #fff; background: rgba(10, 6, 20, .72);
+    }
+    .video-play {
+      position: absolute; inset: 0; display: grid; place-items: center; z-index: 1;
+      opacity: 0; transition: opacity var(--dur);
+    }
+    .video-card:hover .video-play { opacity: 1; }
+    .video-play span {
+      display: grid; place-items: center; width: 42px; height: 42px; padding-left: 3px;
+      border-radius: 999px; color: #fff; font-size: 15px;
+      background: rgba(10, 6, 20, .54); border: 1px solid rgba(255, 255, 255, .34);
+      backdrop-filter: blur(6px);
+    }
+    .video-title { color: var(--ink); font-size: 12.5px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+    .video-meta { color: var(--muted); font-size: 11px; line-height: 1.4; }
+
+    /* 占位卡：补帧中 / 取帧失败 */
+    .video-frame.placeholder { display: grid; place-items: center; gap: 6px; text-align: center; padding: 8px; }
+    .video-frame.placeholder .ph-icon { font-size: 20px; color: var(--accent-2); opacity: .82; }
+    .video-frame.placeholder .ph-text { color: var(--muted); font-size: 11px; line-height: 1.4; }
+    .video-frame.placeholder.failed { background: linear-gradient(150deg, #2a1030, #401a3a); }
+    .video-frame.placeholder.failed .ph-icon { color: var(--danger); }
+    .spin {
+      width: 18px; height: 18px; border-radius: 50%;
+      border: 2px solid rgba(1, 205, 254, .24); border-top-color: var(--accent-2);
+      animation: spin 900ms linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ---------- 详情栏 ---------- */
+    .detail-panel {
+      grid-area: detail;
+      min-width: 0;
+      display: flex; flex-direction: column; gap: 12px; padding: 14px;
+      border-radius: var(--radius-sm); border: 1px solid var(--line-cyan);
+      background: var(--surface);
+      align-self: start;
+    }
+    .detail-cover {
+      width: 100%; aspect-ratio: 16 / 9; border-radius: var(--radius-sm);
+      background: var(--video-bg); border: 1px solid var(--line-cyan);
+      display: grid; place-items: center; position: relative; overflow: hidden;
+    }
+    .detail-cover .video-badge { top: 8px; left: 8px; }
+    .detail-title { font-size: 15px; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
+    .detail-rows { display: grid; gap: 8px; }
+    .detail-row { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; }
+    .detail-row dt { color: var(--muted); flex: 0 0 auto; }
+    .detail-row dd { margin: 0; text-align: right; overflow-wrap: anywhere; color: var(--ink); }
+    .detail-note {
+      padding: 8px 10px; border-radius: var(--radius-sm); font-size: 11.5px; line-height: 1.5;
+      color: var(--warn); background: rgba(255, 209, 102, .12); border: 1px solid rgba(255, 209, 102, .3);
+    }
+    body[data-skin="glass"] .detail-note { color: var(--warn); background: rgba(176, 120, 26, .1); border-color: rgba(176, 120, 26, .28); }
+
+    /* ---------- 漫画 3:4 网格（合集混排对照） ---------- */
+    .comic-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: var(--card-gap, 18px); }
+    .comic-card { display: flex; flex-direction: column; gap: 6px; text-align: left; }
+    .comic-cover {
+      position: relative; width: 100%; aspect-ratio: 2 / 3; border-radius: var(--radius-sm);
+      border: 1px solid var(--line-cyan); background: var(--surface-soft);
+      display: grid; place-items: center; overflow: hidden;
+      outline: 2px solid transparent; outline-offset: 3px;
+      transition: outline-color var(--dur), transform var(--dur);
+    }
+    .comic-card:hover .comic-cover { transform: translateY(-3px); }
+    .comic-card.selected .comic-cover { outline-color: var(--accent); }
+    .comic-cover .fake-cover {
+      width: 100%; height: 100%; display: grid; place-items: center;
+      font-family: var(--mono); font-size: 11px; color: var(--muted); text-align: center; padding: 8px;
+      background: linear-gradient(150deg, rgba(1, 205, 254, .16), rgba(255, 113, 206, .18));
+    }
+    .comic-cover.video-mixed { background: var(--video-bg); }
+    .comic-cover.video-mixed .fake-cover { background: transparent; color: #C9B6EA; }
+    .comic-title { font-size: 12px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+    .comic-meta { font-size: 11px; color: var(--muted); }
+
+    /* ---------- 设置页 ---------- */
+    .settings-grid { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 16px; }
+    .settings-nav { display: flex; flex-direction: column; gap: 4px; border-right: 1px solid var(--line-cyan); padding-right: 12px; }
+    .settings-nav button { padding: 9px 12px; border-radius: var(--radius-sm); color: var(--ink); text-align: left; font-size: 12.5px; }
+    .settings-nav button:hover { background: var(--surface-soft); }
+    .settings-nav button.active { background: var(--surface-strong); box-shadow: inset 3px 0 0 var(--accent); font-weight: 700; }
+    .settings-card {
+      padding: 14px; margin-bottom: 12px;
+      border-radius: var(--radius-sm); border: 1px solid var(--line);
+      background: var(--surface);
+    }
+    .settings-card > h3 { font-size: 14px; margin-bottom: 4px; }
+    .settings-card > .card-hint { color: var(--muted); font-size: 11.5px; line-height: 1.55; margin-bottom: 12px; }
+    .experimental-card {
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 14px;
+      padding: 12px; border-radius: var(--radius-sm);
+      border: 1px solid var(--line-cyan); background: var(--surface-soft);
+      margin-bottom: 10px;
+    }
+    .experimental-card h4 { font-size: 13px; margin-bottom: 3px; }
+    .experimental-card p { color: var(--muted); font-size: 11.5px; line-height: 1.55; max-width: 60ch; }
+    .experimental-card.disabled { opacity: .52; }
+    .experimental-card.disabled h4::after {
+      content: "即将推出"; margin-left: 8px; padding: 1px 6px; border-radius: 999px;
+      font-size: 9.5px; font-family: var(--mono); letter-spacing: .06em;
+      color: var(--muted); border: 1px solid var(--line);
+    }
+    .switch { position: relative; width: 42px; height: 23px; flex: 0 0 auto; cursor: pointer; }
+    .switch input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+    .switch .track { position: absolute; inset: 0; border-radius: 999px; background: #8f98a9; transition: background var(--dur); pointer-events: none; }
+    .switch .track::after {
+      content: ""; position: absolute; width: 17px; height: 17px; top: 3px; left: 3px; border-radius: 50%;
+      background: #fff; transition: transform var(--dur);
+    }
+    .switch input:checked + .track { background: var(--accent); }
+    .switch input:checked + .track::after { transform: translateX(19px); }
+    .switch input:focus-visible + .track { outline: 2px solid var(--accent-2); outline-offset: 2px; }
+    .inline-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+    .freeze-note {
+      display: none; margin-top: 10px; padding: 9px 11px; border-radius: var(--radius-sm);
+      font-size: 11.5px; line-height: 1.55;
+      color: var(--muted); background: var(--surface-soft); border: 1px dashed var(--line);
+    }
+    .freeze-note.show { display: block; }
+
+    /* ---------- 扫描进度 / Toast ---------- */
+    .progress-card {
+      padding: 14px; border-radius: var(--radius-sm);
+      border: 1px solid var(--line-cyan); background: var(--surface);
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .progress-head { display: flex; justify-content: space-between; gap: 12px; font-size: 12.5px; }
+    .progress-head .label { color: var(--muted); }
+    .progress-track { height: 8px; border-radius: 999px; background: var(--surface-soft); overflow: hidden; border: 1px solid var(--line-cyan); }
+    .progress-bar {
+      height: 100%; width: 0%;
+      background: linear-gradient(90deg, var(--accent-2), var(--accent));
+      transition: width 420ms ease;
+    }
+    .progress-steps { display: grid; gap: 6px; color: var(--muted); font-size: 11.5px; }
+    .progress-steps li { display: flex; align-items: center; gap: 8px; }
+    .progress-steps .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--surface-strong); border: 1px solid var(--line); flex: 0 0 auto; }
+    .progress-steps li.done { color: var(--ink); }
+    .progress-steps li.done .dot { background: var(--ok); border-color: transparent; }
+    .progress-steps li.active .dot { background: var(--accent); border-color: transparent; box-shadow: 0 0 0 3px rgba(255, 113, 206, .18); }
+
+    .toast-stack { display: grid; gap: 8px; max-width: 460px; }
+    .toast {
+      display: flex; gap: 10px; padding: 10px 12px; border-radius: var(--radius-sm);
+      background: var(--surface-strong); border: 1px solid var(--line-cyan);
+      box-shadow: var(--shadow-soft); font-size: 12px; line-height: 1.5;
+    }
+    .toast .toast-title { font-weight: 700; }
+    .toast .toast-msg { color: var(--muted); }
+    .toast.info { box-shadow: inset 3px 0 0 var(--accent-2), var(--shadow-soft); }
+    .toast.warning { box-shadow: inset 3px 0 0 var(--warn), var(--shadow-soft); }
+
+    /* ---------- 右键菜单 ---------- */
+    .context-menu {
+      width: 230px; padding: 6px; border-radius: var(--radius-sm);
+      background: var(--surface-strong); border: 1px solid var(--line);
+      box-shadow: var(--shadow); font-size: 12.5px;
+    }
+    .context-menu button { display: block; width: 100%; padding: 8px 10px; border-radius: 4px; text-align: left; }
+    .context-menu button:hover { background: var(--surface-soft); }
+    .context-menu hr { border: 0; border-top: 1px solid var(--line-cyan); margin: 5px 2px; }
+    .context-menu .danger { color: var(--danger); }
+    .context-menu .menu-note {
+      padding: 5px 10px 2px; color: var(--faint); font-size: 10.5px;
+      font-family: var(--mono); letter-spacing: .05em; text-transform: uppercase;
+    }
+
+    /* ---------- 布局辅助 ---------- */
+    .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; align-items: start; }
+    .stack { display: grid; gap: 12px; }
+    .legend { color: var(--muted); font-size: 11.5px; line-height: 1.7; }
+    .legend b { color: var(--ink); }
+    .empty-state {
+      display: grid; place-items: center; gap: 6px; padding: 48px 16px; text-align: center;
+      color: var(--muted); font-size: 12.5px;
+      border: 1px dashed var(--line); border-radius: var(--radius-sm); background: var(--surface-soft);
+    }
+
+    @media (max-width: 1180px) {
+      .app-shell.compact {
+        grid-template-columns: 190px minmax(0, 1fr);
+        grid-template-areas:
+          "sidebar topbar"
+          "sidebar stage"
+          "detail detail";
+      }
+      .app-shell.compact .detail-panel { flex-direction: row; flex-wrap: wrap; align-items: flex-start; }
+      .settings-grid { grid-template-columns: 160px minmax(0, 1fr); }
+    }
+    @media (max-width: 860px) {
+      .app-shell, .app-shell.compact {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas:
+          "sidebar"
+          "topbar"
+          "stage"
+          "detail";
+      }
+      .app-shell.compact .detail-panel { flex-direction: column; }
+      .settings-grid { grid-template-columns: minmax(0, 1fr); }
+      .settings-nav { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line-cyan); padding: 0 0 10px; }
+      .settings-nav button { white-space: nowrap; }
+    }
+  </style>
+</head>
+<body data-skin="vaporwave">
+
+<header class="proto-bar" aria-label="原型检查工具栏">
+  <div class="proto-title">
+    <strong>实验性拓展 · 漫画视频识别</strong>
+    <span>单文件原型 · 全虚构数据 · 刷新即重置</span>
+  </div>
+  <div class="proto-tools">
+    <span class="group-label">皮肤</span>
+    <div class="segmented" aria-label="选择界面皮肤">
+      <button type="button" data-skin-choice="vaporwave" class="active" aria-pressed="true">Vaporwave</button>
+      <button type="button" data-skin-choice="glass" aria-pressed="false">Glass</button>
+    </div>
+    <span class="group-label">密度</span>
+    <div class="segmented" aria-label="选择网格密度">
+      <button type="button" data-density="wide" class="active" aria-pressed="true">宽</button>
+      <button type="button" data-density="tight" aria-pressed="false">紧</button>
+    </div>
+  </div>
+</header>
+
+<nav class="board-nav" aria-label="画板切换">
+  <button type="button" class="active" data-board="video">1 · 漫画页 · 视频分段</button>
+  <button type="button" data-board="comic">2 · 漫画页 · 漫画分段</button>
+  <button type="button" data-board="settings">3 · 设置 · 实验性拓展</button>
+  <button type="button" data-board="scan">4 · 扫描与补帧</button>
+  <button type="button" data-board="failure">5 · 首帧失败降级</button>
+  <button type="button" data-board="collection">6 · 漫画合集混排</button>
+</nav>
+
+<!-- ============ 画板 1：漫画页 · 视频分段 ============ -->
+<section class="board active" data-board-id="video" aria-label="漫画页视频分段">
+  <div class="board-head">
+    <div>
+      <h2>漫画页顶栏新增分段按钮，视频单独陈列</h2>
+      <p>点分段按钮切到「视频」，同一网格区换成 16:9 横卡；排序下拉与搜索框复用。首帧还在后台生成时显示占位卡，生成完成后原位换成真实画面。双击卡片用系统播放器播放。</p>
+    </div>
+    <span class="board-tag">默认排序 · 文件名 A-Z</span>
+  </div>
+
+  <div class="app-shell compact tall">
+    <aside class="sidebar">
+      <div>
+        <div class="brand-title">漫画</div>
+        <div class="brand-sub">Local Database</div>
+        <div class="brand-count">已收录 1317 本漫画、64 个视频</div>
+      </div>
+      <nav class="side-list">
+        <button type="button">▤ 总书库</button>
+        <button type="button">▦ 书籍合集</button>
+        <button type="button">T 文本小说</button>
+        <button type="button">▥ 小说合集</button>
+        <button type="button" class="active">▧ 漫画</button>
+        <button type="button">▨ 漫画合集</button>
+        <button type="button">✦ 随机推荐</button>
+        <button type="button"># 标签管理</button>
+      </nav>
+      <div class="side-spacer"></div>
+      <div class="side-actions">
+        <button type="button" class="primary-btn">添加目录</button>
+        <button type="button" class="ghost-btn">设置</button>
+      </div>
+    </aside>
+
+    <div class="topbar">
+      <div class="search-fake"><span>⌕</span><span>按标题、路径或备注搜索（漫画与视频一起搜）…</span></div>
+      <button type="button" class="primary-btn">扫描</button>
+    </div>
+
+    <div class="main-stage">
+      <div class="page-head">
+        <div class="title-stack">
+          <h1>漫画</h1>
+          <div class="subtitle">共 1317 项 · 视频 64 个</div>
+        </div>
+        <div class="page-head-tools">
+          <div class="segmented" id="segmentVideo" aria-label="漫画与视频切换">
+            <button type="button" data-seg="comic">漫画 1317</button>
+            <button type="button" data-seg="video" class="active">视频 64</button>
+          </div>
+          <div class="page-sort">
+            <span class="small-note">排序</span>
+            <div class="sort-select">文件名 A-Z</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="video-grid" id="videoGrid"></div>
+      <p class="legend">
+        <b>角标</b>：左上「VIDEO」区分类型；右下为时长。首帧统一压成 WebP 存进缓存目录，和漫画封面同一套机制。
+      </p>
+    </div>
+
+    <aside class="detail-panel">
+      <div class="detail-cover">
+        <span class="video-badge">VIDEO</span>
+        <div class="video-play" style="opacity:1"><span>▶</span></div>
+      </div>
+      <div class="detail-title">第01话 开场.mp4</div>
+      <dl class="detail-rows">
+        <div class="detail-row"><dt>时长</dt><dd>12:34</dd></div>
+        <div class="detail-row"><dt>分辨率</dt><dd>1920 × 1080</dd></div>
+        <div class="detail-row"><dt>所在目录</dt><dd>某作品 / 第01话</dd></div>
+        <div class="detail-row"><dt>标签</dt><dd>动态漫画</dd></div>
+        <div class="detail-row"><dt>所属合集</dt><dd>2026 冬季</dd></div>
+      </dl>
+      <div class="inline-actions">
+        <button type="button" class="primary-btn">播放</button>
+        <button type="button" class="ghost-btn">打开所在目录</button>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<!-- ============ 画板 2：漫画页 · 漫画分段 ============ -->
+<section class="board" data-board-id="comic" aria-label="漫画页漫画分段">
+  <div class="board-head">
+    <div>
+      <h2>切回「漫画」分段：原布局不变</h2>
+      <p>分段按钮只占用顶栏右上一小块，排在排序下拉左侧。3:4 封面网格、封面尺寸、虚拟滚动都与现状一致；下方对比未开启实验开关（无分段按钮）与开启后的差异。</p>
+    </div>
+    <span class="board-tag">回归对照</span>
+  </div>
+
+  <div class="two-col">
+    <div>
+      <p class="legend" style="margin-bottom:8px"><b>实验开关关闭</b>（当前线上状态）</p>
+      <div class="app-shell tall">
+        <aside class="sidebar">
+          <div><div class="brand-title">漫画</div><div class="brand-sub">Local Database</div></div>
+          <nav class="side-list">
+            <button type="button">▤ 总书库</button>
+            <button type="button" class="active">▧ 漫画</button>
+            <button type="button">▨ 漫画合集</button>
+          </nav>
+          <div class="side-spacer"></div>
+          <div class="side-actions"><button type="button" class="ghost-btn">设置</button></div>
+        </aside>
+        <div class="topbar"><div class="search-fake"><span>⌕</span><span>搜索漫画…</span></div><button type="button" class="primary-btn">扫描</button></div>
+        <div class="main-stage">
+          <div class="page-head">
+            <div class="title-stack"><h1>漫画</h1><div class="subtitle">共 1317 项</div></div>
+            <div class="page-head-tools">
+              <div class="page-sort"><span class="small-note">排序</span><div class="sort-select">按文件夹日期 (新-旧)</div></div>
+            </div>
+          </div>
+          <div class="comic-grid" id="comicGridOff"></div>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <p class="legend" style="margin-bottom:8px"><b>实验开关开启</b>（新增分段按钮）</p>
+      <div class="app-shell tall">
+        <aside class="sidebar">
+          <div><div class="brand-title">漫画</div><div class="brand-sub">Local Database</div></div>
+          <nav class="side-list">
+            <button type="button">▤ 总书库</button>
+            <button type="button" class="active">▧ 漫画</button>
+            <button type="button">▨ 漫画合集</button>
+          </nav>
+          <div class="side-spacer"></div>
+          <div class="side-actions"><button type="button" class="ghost-btn">设置</button></div>
+        </aside>
+        <div class="topbar"><div class="search-fake"><span>⌕</span><span>搜索漫画与视频…</span></div><button type="button" class="primary-btn">扫描</button></div>
+        <div class="main-stage">
+          <div class="page-head">
+            <div class="title-stack"><h1>漫画</h1><div class="subtitle">共 1317 项 · 视频 64 个</div></div>
+            <div class="page-head-tools">
+              <div class="segmented" aria-label="漫画与视频切换">
+                <button type="button" class="active">漫画 1317</button>
+                <button type="button">视频 64</button>
+              </div>
+              <div class="page-sort"><span class="small-note">排序</span><div class="sort-select">按文件夹日期 (新-旧)</div></div>
+            </div>
+          </div>
+          <div class="comic-grid" id="comicGridOn"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 画板 3：设置 · 实验性拓展 ============ -->
+<section class="board" data-board-id="settings" aria-label="实验性拓展设置页">
+  <div class="board-head">
+    <div>
+      <h2>设置侧栏新增「实验性拓展」入口</h2>
+      <p>位置在「忽略标签」之后。页内一个真实生效的开关 + 两个置灰的「即将推出」占位卡，用于验证后续拓展的列表布局。开关切换后需要重扫漫画目录才会识别视频。</p>
+    </div>
+    <span class="board-tag">默认关闭</span>
+  </div>
+
+  <div class="app-shell tall">
+    <aside class="sidebar">
+      <div><div class="brand-title">漫画</div><div class="brand-sub">Local Database</div></div>
+      <nav class="side-list">
+        <button type="button">▤ 总书库</button>
+        <button type="button" class="active">▧ 漫画</button>
+        <button type="button">▨ 漫画合集</button>
+      </nav>
+      <div class="side-spacer"></div>
+      <div class="side-actions"><button type="button" class="ghost-btn">设置</button></div>
+    </aside>
+    <div class="topbar"><div class="search-fake"><span>⌕</span><span>设置页不提供搜索</span></div></div>
+    <div class="main-stage">
+      <div class="page-head"><div class="title-stack"><h1>设置</h1></div></div>
+      <div class="settings-grid">
+        <nav class="settings-nav" aria-label="设置分类">
+          <button type="button">常规</button>
+          <button type="button">外观与主题</button>
+          <button type="button">快捷键</button>
+          <button type="button">路径与扫描</button>
+          <button type="button">错误日志</button>
+          <button type="button">集合规则</button>
+          <button type="button">自动归档</button>
+          <button type="button">忽略标签</button>
+          <button type="button" class="active">实验性拓展</button>
+        </nav>
+
+        <div>
+          <div class="settings-card">
+            <h3>实验性拓展</h3>
+            <p class="card-hint">这些功能仍在验证阶段，行为可能随版本调整。默认关闭，关闭时不会删除任何已入库数据。</p>
+
+            <div class="experimental-card">
+              <div>
+                <h4>漫画目录中的视频识别</h4>
+                <p>把漫画根目录下的 mp4 / mkv / webm / mov / avi / m4v / wmv / flv 识别为可陈列条目，并在漫画页提供「视频」分段。首帧在扫描后由后台生成 WebP 封面；取帧失败的条目保留占位卡。</p>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="videoScanSwitch" role="switch" aria-label="漫画目录中的视频识别">
+                <span class="track"></span>
+              </label>
+            </div>
+
+            <div class="inline-actions">
+              <button type="button" class="primary-btn" id="scanComicBtn">立即扫描漫画</button>
+              <span class="small-note">识别结果需要一次漫画扫描才会出现。</span>
+            </div>
+
+            <div class="freeze-note" id="freezeNote">
+              已关闭。已入库的视频条目会保留在数据库中但不再显示，扫描也会跳过视频文件；重新打开并再次扫描即可恢复。
+            </div>
+          </div>
+
+          <div class="settings-card">
+            <h3>即将推出</h3>
+            <p class="card-hint">同一入口下后续计划加入的实验功能，这里只验证列表排布。</p>
+            <div class="experimental-card disabled">
+              <div>
+                <h4>CBZ 压缩包内视频</h4>
+                <p>识别 CBZ 包内的视频成员，解压到临时目录后播放。需要先解决大包解压的体积与清理策略。</p>
+              </div>
+              <label class="switch"><input type="checkbox" disabled aria-label="CBZ 压缩包内视频（即将推出）"><span class="track"></span></label>
+            </div>
+            <div class="experimental-card disabled">
+              <div>
+                <h4>视频内嵌字幕提取</h4>
+                <p>读取容器内的字幕轨并索引为可搜索文本，让视频也能被标题以外的内容命中。</p>
+              </div>
+              <label class="switch"><input type="checkbox" disabled aria-label="视频内嵌字幕提取（即将推出）"><span class="track"></span></label>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 画板 4：扫描与补帧 ============ -->
+<section class="board" data-board-id="scan" aria-label="扫描与补帧">
+  <div class="board-head">
+    <div>
+      <h2>扫描只入库，首帧后台补</h2>
+      <p>扫描阶段不给视频取帧（避免拖慢整次扫描）。入库后沿用现有「扫描后自动生成漫画缩略图」开关，在后台任务里逐条取首帧；完成后推送一次资源刷新，卡片原位更新。</p>
+    </div>
+    <span class="board-tag">复用现有补图开关</span>
+  </div>
+
+  <div class="two-col">
+    <div class="stack">
+      <div class="progress-card">
+        <div class="progress-head"><span>扫描漫画目录</span><span class="label" id="scanPct">62%</span></div>
+        <div class="progress-track"><div class="progress-bar" id="scanBar" style="width:62%"></div></div>
+        <div class="progress-head"><span class="label" id="scanLabel">/manga/某作品/第 07 话</span><span class="label">1317 + 64 项</span></div>
+        <ul class="progress-steps">
+          <li class="done"><span class="dot"></span>遍历漫画根目录（第 1～5 层）</li>
+          <li class="done"><span class="dot"></span>叶子图片文件夹与 CBZ 入库</li>
+          <li class="active"><span class="dot"></span>视频文件入库（本步新增 7 个）</li>
+          <li><span class="dot"></span>生成首帧 WebP（后台）</li>
+        </ul>
+        <div class="inline-actions">
+          <button type="button" class="ghost-btn" id="scanReplay">重播</button>
+        </div>
+      </div>
+
+      <div class="progress-card">
+        <div class="progress-head"><span>后台首帧生成</span><span class="label" id="thumbPct">35%</span></div>
+        <div class="progress-track"><div class="progress-bar" id="thumbBar" style="width:35%"></div></div>
+        <div class="progress-head"><span class="label" id="thumbLabel">第03话 片段.mp4 · 已用 2 线程</span><span class="label">22 / 64</span></div>
+        <p class="small-note">单条最长等待 4 秒；超时或解码失败直接跳过并保留占位卡，不中断整个任务。</p>
+      </div>
+    </div>
+
+    <div class="stack">
+      <div class="toast-stack">
+        <div class="toast info">
+          <div>
+            <div class="toast-title">扫描完成</div>
+            <div class="toast-msg">导入 7 项新内容（1284 项未变化跳过）。其中 7 个视频将在后台生成首帧。</div>
+          </div>
+        </div>
+        <div class="toast info">
+          <div>
+            <div class="toast-title">漫画缩略图已入队</div>
+            <div class="toast-msg">扫描结束，已排队 64 张缩略图在后台生成（4 线程）。</div>
+          </div>
+        </div>
+        <div class="toast warning">
+          <div>
+            <div class="toast-title">2 个视频无法生成首帧</div>
+            <div class="toast-msg">编码不受内置解码器支持。条目仍可播放，封面显示为占位卡。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="settings-card">
+        <h3>与现有开关的关系</h3>
+        <div class="legend">
+          <p><b>实验性拓展 · 视频识别</b>：控制「是否把视频当条目」。关闭时扫描跳过视频，已入库的行冻结不删。</p>
+          <p style="margin-top:6px"><b>常规 · 扫描后自动生成漫画缩略图</b>：控制「扫描完是否立刻后台补图」。关掉后视频仍在，卡片一直显示占位，直到手动点「重建缩略图」。</p>
+          <p style="margin-top:6px">两个开关互不覆盖：实验开关决定数据，补图开关决定时机。</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 画板 5：首帧失败降级 ============ -->
+<section class="board" data-board-id="failure" aria-label="首帧失败降级">
+  <div class="board-head">
+    <div>
+      <h2>取帧失败 / 补帧中 / 正常 三种状态并存</h2>
+      <p>取帧失败不隐藏条目，也不阻塞扫描。失败卡片仍可双击播放，只是没有缩略图；鼠标悬停时提示原因。详情栏给出明确说明，避免被误认为文件损坏。</p>
+    </div>
+    <span class="board-tag">降级策略</span>
+  </div>
+
+  <div class="app-shell compact tall">
+    <aside class="sidebar">
+      <div><div class="brand-title">漫画</div><div class="brand-sub">Local Database</div></div>
+      <nav class="side-list">
+        <button type="button">▤ 总书库</button>
+        <button type="button" class="active">▧ 漫画</button>
+        <button type="button">▨ 漫画合集</button>
+      </nav>
+      <div class="side-spacer"></div>
+      <div class="side-actions"><button type="button" class="ghost-btn">设置</button></div>
+    </aside>
+    <div class="topbar">
+      <div class="search-fake"><span>⌕</span><span>搜索漫画与视频…</span></div>
+      <button type="button" class="primary-btn">扫描</button>
+    </div>
+    <div class="main-stage">
+      <div class="page-head">
+        <div class="title-stack"><h1>漫画</h1><div class="subtitle">共 1317 项 · 视频 64 个</div></div>
+        <div class="page-head-tools">
+          <div class="segmented">
+            <button type="button">漫画 1317</button>
+            <button type="button" class="active">视频 64</button>
+          </div>
+          <div class="page-sort"><span class="small-note">排序</span><div class="sort-select">文件名 A-Z</div></div>
+        </div>
+      </div>
+      <div class="video-grid" id="failureGrid"></div>
+      <div class="legend">
+        <b>状态说明</b>：占位卡只表示「还没有封面」。双击仍可交给系统播放器；若系统也打不开，才说明文件本身有问题。
+      </div>
+    </div>
+    <aside class="detail-panel">
+      <div class="detail-cover">
+        <span class="video-badge">VIDEO</span>
+        <div class="video-frame placeholder failed" style="position:absolute;inset:0;border:0;border-radius:0">
+          <span class="ph-icon">⚠</span>
+          <span class="ph-text">无法生成首帧</span>
+        </div>
+      </div>
+      <div class="detail-title">第09话 预告.mkv</div>
+      <dl class="detail-rows">
+        <div class="detail-row"><dt>时长</dt><dd>—</dd></div>
+        <div class="detail-row"><dt>分辨率</dt><dd>—</dd></div>
+        <div class="detail-row"><dt>所在目录</dt><dd>某作品 / 第09话</dd></div>
+        <div class="detail-row"><dt>格式</dt><dd>MKV · 4.2 GB</dd></div>
+      </dl>
+      <div class="detail-note">内置解码器读不出这个文件的画面，可能是不受支持的编码。条目仍可播放；如需封面，可改用同名图片手动指定。</div>
+      <div class="inline-actions">
+        <button type="button" class="primary-btn">仍然播放</button>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<!-- ============ 画板 6：漫画合集混排 ============ -->
+<section class="board" data-board-id="collection" aria-label="漫画合集混排">
+  <div class="board-head">
+    <div>
+      <h2>漫画合集里视频与漫画混排</h2>
+      <p>合集详情保持现有 3:4 网格，视频卡在该网格内用深色底 + contain 显示首帧，带「VIDEO」角标。右键首项从「打开封面」变成「播放视频」；Quick Add 仍可选择任意漫画合集。</p>
+    </div>
+    <span class="board-tag">合集内不另设分段</span>
+  </div>
+
+  <div class="app-shell compact tall">
+    <aside class="sidebar">
+      <div><div class="brand-title">漫画</div><div class="brand-sub">Local Database</div></div>
+      <nav class="side-list">
+        <button type="button">▤ 总书库</button>
+        <button type="button">▧ 漫画</button>
+        <button type="button" class="active">▨ 漫画合集</button>
+      </nav>
+      <div class="side-spacer"></div>
+      <div class="side-actions"><button type="button" class="ghost-btn">设置</button></div>
+    </aside>
+    <div class="topbar">
+      <div class="search-fake"><span>⌕</span><span>在合集内搜索…</span></div>
+    </div>
+    <div class="main-stage">
+      <div class="page-head">
+        <div class="title-stack"><h1>2026 冬季</h1><div class="subtitle">共 42 项 · 视频 6 个</div></div>
+        <div class="page-head-tools">
+          <button type="button" class="ghost-btn">← 返回</button>
+          <div class="page-sort"><span class="small-note">排序</span><div class="sort-select">加入时间 (新-旧)</div></div>
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:14px;align-items:start">
+        <div class="comic-grid" id="collectionGrid"></div>
+
+        <div class="context-menu" aria-label="视频条目的右键菜单">
+          <div class="menu-note">视频条目</div>
+          <button type="button">▶ 播放视频</button>
+          <button type="button">打开所在目录</button>
+          <button type="button">Quick Add 标签 / 合集</button>
+          <button type="button">编辑封面…</button>
+          <hr>
+          <button type="button">从合集移除</button>
+          <hr>
+          <button type="button" class="danger">从书库移除</button>
+        </div>
+      </div>
+
+      <div class="legend" style="margin-top:12px">
+        <b>与漫画页的差异</b>：漫画页「视频分段」用 16:9 横卡，适合看画面；合集详情为了不打断 3:4 网格的节奏，视频卡仍占 3:4 卡位，只在内部用 contain 展示首帧。
+      </div>
+    </div>
+    <aside class="detail-panel">
+      <div class="comic-cover video-mixed" style="aspect-ratio:16/9">
+        <span class="video-badge">VIDEO</span>
+        <div class="video-duration">04:18</div>
+        <div class="video-play" style="opacity:1"><span>▶</span></div>
+      </div>
+      <div class="detail-title">第02话 片尾彩蛋.mp4</div>
+      <dl class="detail-rows">
+        <div class="detail-row"><dt>类型</dt><dd>视频</dd></div>
+        <div class="detail-row"><dt>时长</dt><dd>04:18</dd></div>
+        <div class="detail-row"><dt>分辨率</dt><dd>1280 × 720</dd></div>
+        <div class="detail-row"><dt>所属合集</dt><dd>2026 冬季</dd></div>
+      </dl>
+    </aside>
+  </div>
+</section>
+
+<script>
+(function () {
+  "use strict";
+
+  /* ---------- 虚构数据 ---------- */
+  var HOURS = 0;
+
+  function dur(seconds) {
+    var h = Math.floor(seconds / 3600);
+    var m = Math.floor((seconds % 3600) / 60);
+    var s = seconds % 60;
+    var mm = h > 0 ? String(m).padStart(2, "0") : String(m);
+    return (h > 0 ? h + ":" : "") + mm + ":" + String(s).padStart(2, "0");
+  }
+
+  var VIDEO_ITEMS = [
+    { title: "第01话 开场", file: "第01话/第01话 开场.mp4", secs: 754, res: "1920 × 1080", state: "ok" },
+    { title: "第02话 片尾彩蛋", file: "第02话/片尾彩蛋.mp4", secs: 258, res: "1280 × 720", state: "ok" },
+    { title: "第03话 片段", file: "第03话/片段.mp4", secs: 46, res: "1920 × 1080", state: "ok" },
+    { title: "角色 PV 合集", file: "特典/角色 PV 合集.mkv", secs: 3612, res: "2560 × 1440", state: "ok" },
+    { title: "第04话 预告", file: "第04话/预告.webm", secs: 92, res: "1280 × 720", state: "pending" },
+    { title: "访谈 01", file: "特典/访谈 01.mov", secs: 1825, res: "1920 × 1080", state: "pending" },
+    { title: "第05话 片段", file: "第05话/片段.mp4", secs: 67, res: "1920 × 1080", state: "ok" },
+    { title: "第06话 开场", file: "第06话/开场.mp4", secs: 812, res: "1920 × 1080", state: "ok" },
+    { title: "第09话 预告", file: "第09话/预告.mkv", secs: 0, res: "—", state: "failed", reason: "编码不受支持" },
+    { title: "第10话 片段", file: "第10话/片段.mp4", secs: 121, res: "1920 × 1080", state: "ok" },
+    { title: "设定集 翻页动画", file: "特典/设定集 翻页动画.webm", secs: 205, res: "1280 × 720", state: "ok" },
+    { title: "第11话 片尾", file: "第11话/片尾.mp4", secs: 74, res: "1920 × 1080", state: "ok" }
+  ];
+
+  var COMIC_ITEMS = [
+    "某作品 · 第01话", "某作品 · 第02话", "某作品 · 第03话", "另一作品 · 全一册",
+    "短篇集 01", "短篇集 02", "某作品 · 第04话", "某作品 · 第05话",
+    "画集 A", "画集 B", "某作品 · 第06话", "某作品 · 第07话"
+  ];
+
+  var COLLECTION_ITEMS = [
+    { title: "某作品 · 第01话", kind: "comic" },
+    { title: "第02话 片尾彩蛋.mp4", kind: "video", badge: "VIDEO", duration: "04:18", state: "ok" },
+    { title: "某作品 · 第02话", kind: "comic" },
+    { title: "某作品 · 第03话", kind: "comic" },
+    { title: "角色 PV 合集.mkv", kind: "video", badge: "VIDEO", duration: "1:00:12", state: "ok" },
+    { title: "短篇集 01", kind: "comic" },
+    { title: "第09话 预告.mkv", kind: "video", badge: "VIDEO", duration: "—", state: "failed" },
+    { title: "画集 A", kind: "comic" }
+  ];
+
+  /* ---------- 渲染：视频卡 ---------- */
+  function renderVideoCard(item, opts) {
+    opts = opts || {};
+    var card = document.createElement("button");
+    card.type = "button";
+    card.className = "video-card" + (opts.selected ? " selected" : "");
+    card.setAttribute("aria-label", item.title);
+
+    var frame = document.createElement("div");
+    frame.className = "video-frame";
+
+    if (item.state === "ok") {
+      // 原型不引外部图：用渐变假模拟首帧画面。
+      var fake = document.createElement("div");
+      fake.style.cssText = "position:absolute;inset:0;background:" +
+        "linear-gradient(140deg, rgba(1,205,254,.30), rgba(255,113,206,.34) 58%, rgba(24,9,53,.9));";
+      var bars = document.createElement("div");
+      bars.style.cssText = "position:absolute;inset:auto 0 0 0;height:34%;background:" +
+        "repeating-linear-gradient(90deg, rgba(255,255,255,.09) 0 6px, transparent 6px 13px);";
+      frame.appendChild(fake);
+      frame.appendChild(bars);
+
+      var play = document.createElement("div");
+      play.className = "video-play";
+      var playIcon = document.createElement("span");
+      playIcon.textContent = "▶";
+      play.appendChild(playIcon);
+      frame.appendChild(play);
+    } else if (item.state === "pending") {
+      frame.className += " placeholder";
+      var spin = document.createElement("div");
+      spin.className = "spin";
+      frame.appendChild(spin);
+      var ptext = document.createElement("div");
+      ptext.className = "ph-text";
+      ptext.textContent = "首帧生成中…";
+      frame.appendChild(ptext);
+    } else {
+      frame.className += " placeholder failed";
+      var icon = document.createElement("div");
+      icon.className = "ph-icon";
+      icon.textContent = "⚠";
+      frame.appendChild(icon);
+      var ftext = document.createElement("div");
+      ftext.className = "ph-text";
+      ftext.textContent = item.reason || "无法生成首帧";
+      frame.appendChild(ftext);
+    }
+
+    var badge = document.createElement("span");
+    badge.className = "video-badge";
+    badge.textContent = "VIDEO";
+    frame.appendChild(badge);
+
+    if (item.state === "ok" && item.secs) {
+      var d = document.createElement("span");
+      d.className = "video-duration";
+      d.textContent = dur(item.secs);
+      frame.appendChild(d);
+    }
+
+    card.appendChild(frame);
+
+    var title = document.createElement("div");
+    title.className = "video-title";
+    title.textContent = item.title;
+    card.appendChild(title);
+
+    var meta = document.createElement("div");
+    meta.className = "video-meta";
+    meta.textContent = (item.res || "—") + " · " + item.file;
+    card.appendChild(meta);
+
+    return card;
+  }
+
+  function fillVideoGrid(grid, items) {
+    if (!grid) return;
+    grid.innerHTML = "";
+    items.forEach(function (item, i) {
+      grid.appendChild(renderVideoCard(item, { selected: i === 1 }));
+    });
+  }
+
+  /* ---------- 渲染：漫画卡 ---------- */
+  function renderComicCard(label, opts) {
+    opts = opts || {};
+    var card = document.createElement("button");
+    card.type = "button";
+    card.className = "comic-card" + (opts.selected ? " selected" : "");
+    var cover = document.createElement("div");
+    cover.className = "comic-cover";
+    var fake = document.createElement("div");
+    fake.className = "fake-cover";
+    fake.textContent = label;
+    cover.appendChild(fake);
+    card.appendChild(cover);
+    var title = document.createElement("div");
+    title.className = "comic-title";
+    title.textContent = label;
+    card.appendChild(title);
+    var meta = document.createElement("div");
+    meta.className = "comic-meta";
+    meta.textContent = opts.meta || "48 张图片";
+    card.appendChild(meta);
+    return card;
+  }
+
+  function fillComicGrid(grid, labels) {
+    if (!grid) return;
+    grid.innerHTML = "";
+    labels.forEach(function (label, i) {
+      grid.appendChild(renderComicCard(label, { selected: i === 0 }));
+    });
+  }
+
+  /* ---------- 渲染：合集混排 ---------- */
+  function fillCollectionGrid(grid) {
+    if (!grid) return;
+    grid.innerHTML = "";
+    COLLECTION_ITEMS.forEach(function (item, i) {
+      if (item.kind === "comic") {
+        grid.appendChild(renderComicCard(item.title, { selected: i === 0 }));
+        return;
+      }
+      var card = document.createElement("button");
+      card.type = "button";
+      card.className = "comic-card" + (i === 1 ? " selected" : "");
+      var cover = document.createElement("div");
+      cover.className = "comic-cover video-mixed";
+      var inner = document.createElement("div");
+      inner.className = "fake-cover";
+      inner.style.background = "transparent";
+      if (item.state === "ok") {
+        inner.textContent = "";
+        inner.style.cssText += "position:absolute;inset:0;background:" +
+          "linear-gradient(140deg, rgba(1,205,254,.26), rgba(255,113,206,.30) 60%, rgba(14,6,30,.92));";
+        var play = document.createElement("div");
+        play.className = "video-play";
+        play.style.opacity = ".65";
+        var icon = document.createElement("span");
+        icon.textContent = "▶";
+        play.appendChild(icon);
+        cover.appendChild(play);
+      } else {
+        inner.textContent = "⚠ 无首帧";
+        inner.style.cssText += "position:absolute;inset:0;display:grid;place-items:center;color:#C9B6EA;font-size:11px;background:linear-gradient(150deg,#2a1030,#401a3a)";
+      }
+      cover.appendChild(inner);
+      var badge = document.createElement("span");
+      badge.className = "video-badge";
+      badge.textContent = item.badge || "VIDEO";
+      cover.appendChild(badge);
+      if (item.state === "ok") {
+        var d = document.createElement("span");
+        d.className = "video-duration";
+        d.textContent = item.duration;
+        cover.appendChild(d);
+      }
+      card.appendChild(cover);
+      var title = document.createElement("div");
+      title.className = "comic-title";
+      title.textContent = item.title;
+      card.appendChild(title);
+      var meta = document.createElement("div");
+      meta.className = "comic-meta";
+      meta.textContent = "视频";
+      card.appendChild(meta);
+      grid.appendChild(card);
+    });
+  }
+
+  /* ---------- 失败画板：三种状态 ------------------------------ */
+  var FAILURE_ITEMS = [
+    { title: "第01话 开场", file: "第01话/开场.mp4", secs: 754, res: "1920 × 1080", state: "ok" },
+    { title: "第04话 预告", file: "第04话/预告.webm", secs: 92, res: "1280 × 720", state: "pending" },
+    { title: "第09话 预告", file: "第09话/预告.mkv", secs: 0, res: "—", state: "failed", reason: "编码不受支持" },
+    { title: "第12话 片段", file: "第12话/片段.mp4", secs: 58, res: "1920 × 1080", state: "ok" }
+  ];
+
+  /* ---------- 画板切换 ---------- */
+  var navButtons = Array.prototype.slice.call(document.querySelectorAll(".board-nav button"));
+  var boards = Array.prototype.slice.call(document.querySelectorAll(".board"));
+
+  function showBoard(id) {
+    boards.forEach(function (b) { b.classList.toggle("active", b.dataset.boardId === id); });
+    navButtons.forEach(function (b) {
+      var on = b.dataset.board === id;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+  }
+  navButtons.forEach(function (btn) {
+    btn.addEventListener("click", function () { showBoard(btn.dataset.board); });
+  });
+
+  /* ---------- 皮肤切换 ---------- */
+  Array.prototype.slice.call(document.querySelectorAll("[data-skin-choice]")).forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var skin = btn.dataset.skinChoice;
+      document.body.dataset.skin = skin;
+      Array.prototype.slice.call(document.querySelectorAll("[data-skin-choice]")).forEach(function (b) {
+        var on = b === btn;
+        b.classList.toggle("active", on);
+        b.setAttribute("aria-pressed", on ? "true" : "false");
+      });
+    });
+  });
+
+  /* ---------- 密度切换（验证 16:9 卡在不同卡宽下的表现） ---------- */
+  Array.prototype.slice.call(document.querySelectorAll("[data-density]")).forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var tight = btn.dataset.density === "tight";
+      document.documentElement.style.setProperty("--card-gap", tight ? "12px" : "18px");
+      Array.prototype.slice.call(document.querySelectorAll(".video-grid")).forEach(function (g) {
+        g.style.gridTemplateColumns = tight
+          ? "repeat(auto-fill, minmax(168px, 1fr))"
+          : "repeat(auto-fill, minmax(220px, 1fr))";
+      });
+      Array.prototype.slice.call(document.querySelectorAll("[data-density]")).forEach(function (b) {
+        var on = b === btn;
+        b.classList.toggle("active", on);
+        b.setAttribute("aria-pressed", on ? "true" : "false");
+      });
+    });
+  });
+
+  /* ---------- 漫画 / 视频分段（画板 1） ---------- */
+  var segButtons = Array.prototype.slice.call(document.querySelectorAll("#segmentVideo [data-seg]"));
+  segButtons.forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      segButtons.forEach(function (b) {
+        var on = b === btn;
+        b.classList.toggle("active", on);
+        b.setAttribute("aria-pressed", on ? "true" : "false");
+      });
+      var video = btn.dataset.seg === "video";
+      var grid = document.getElementById("videoGrid");
+      var stage = grid && grid.parentElement;
+      var oldComic = document.getElementById("segComicGrid");
+      if (oldComic) oldComic.remove();
+      if (video) {
+        grid.hidden = false;
+        fillVideoGrid(grid, VIDEO_ITEMS);
+      } else {
+        grid.hidden = true;
+        var cg = document.createElement("div");
+        cg.className = "comic-grid";
+        cg.id = "segComicGrid";
+        stage.insertBefore(cg, grid);
+        fillComicGrid(cg, COMIC_ITEMS);
+      }
+    });
+  });
+
+  /* ---------- 设置页开关 ---------- */
+  var sw = document.getElementById("videoScanSwitch");
+  var freeze = document.getElementById("freezeNote");
+  if (sw && freeze) {
+    sw.addEventListener("change", function () {
+      freeze.classList.toggle("show", !sw.checked);
+    });
+  }
+  var scanBtn = document.getElementById("scanComicBtn");
+  if (scanBtn) {
+    scanBtn.addEventListener("click", function () {
+      showBoard("scan");
+      startScanAnimation();
+    });
+  }
+
+  /* ---------- 扫描 / 补帧进度动画 ---------- */
+  var scanBar = document.getElementById("scanBar");
+  var scanPct = document.getElementById("scanPct");
+  var scanLabel = document.getElementById("scanLabel");
+  var thumbBar = document.getElementById("thumbBar");
+  var thumbPct = document.getElementById("thumbPct");
+  var thumbLabel = document.getElementById("thumbLabel");
+  var scanTimer = null;
+  var SCAN_LABELS = [
+    "/manga/某作品/第 03 话",
+    "/manga/某作品/第 07 话",
+    "/manga/某作品/第 12 话",
+    "/manga/特典/访谈",
+    "/manga/短篇集"
+  ];
+
+  function startScanAnimation() {
+    if (!scanBar) return;
+    if (scanTimer) clearInterval(scanTimer);
+    var p = 0;
+    var t = 0;
+    scanTimer = setInterval(function () {
+      p += 4;
+      if (p >= 100) { p = 100; clearInterval(scanTimer); }
+      scanBar.style.width = p + "%";
+      scanPct.textContent = p + "%";
+      if (scanLabel && t < SCAN_LABELS.length && p > t * 20) {
+        scanLabel.textContent = SCAN_LABELS[t];
+        t += 1;
+      }
+      if (thumbBar && thumbPct && thumbLabel) {
+        var tp = Math.min(100, Math.round(p * 0.92));
+        thumbBar.style.width = tp + "%";
+        thumbPct.textContent = tp + "%";
+        thumbLabel.textContent = tp < 100
+          ? "第0" + (Math.min(9, Math.max(1, Math.round(tp / 12))) || 1) + "话 片段.mp4 · 已用 4 线程"
+          : "全部完成 · 2 条失败";
+      }
+    }, 220);
+  }
+  var replay = document.getElementById("scanReplay");
+  if (replay) replay.addEventListener("click", startScanAnimation);
+
+  /* ---------- 初始化 ---------- */
+  fillVideoGrid(document.getElementById("videoGrid"), VIDEO_ITEMS);
+  fillComicGrid(document.getElementById("comicGridOff"), COMIC_ITEMS);
+  fillComicGrid(document.getElementById("comicGridOn"), COMIC_ITEMS);
+  fillVideoGrid(document.getElementById("failureGrid"), FAILURE_ITEMS);
+  fillCollectionGrid(document.getElementById("collectionGrid"));
+  startScanAnimation();
+})();
+</script>
+</body>
+</html>

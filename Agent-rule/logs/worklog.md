@@ -970,3 +970,27 @@
 ### 风险
 - 部分推送仍整页重挂载当前页（未做行级 diff）；未在 20k 级书库实测。
 - 合集概览页收到部分推送时仍清空选择（概览无资源多选，符合旧行为）。
+
+### 2026-12-12 实验性拓展 · 漫画视频识别
+
+### 任务
+按已确认计划落地「漫画目录视频识别」实验性拓展：设置新增实验性拓展页、漫画页顶栏分段切换、首帧 WebP 封面、双击播放。原型 `experimental-video-prototype.html` 先经用户审核通过。
+
+### 实现内容
+- `comics` 新增 `media_kind` / `duration_ms` / `media_width` / `media_height`，旧库迁移并把 `.cbz` 行回填为 `cbz`；索引移到迁移之后创建。
+- 扫描新增 `include_videos`（设置 `comic_video_scan_enabled`，默认关）：漫画根 ≤5 层视频每文件一行，纯视频文件夹可入库；标题 stem + 同根重名补父目录名且重扫稳定；不与目录/CBZ 判定同名冲突。
+- 关闭开关时缺失清理跳过视频行（冻结），重开才恢复删除并记 `type=comic_video`。
+- 新增 `video_frame.py`：QtMultimedia 取首帧、长边 1280、存 WebP，回传时长与分辨率，失败不抛。
+- `regenerate_comic_thumbnails` 视频行主线程串行取帧（4s 超时），图片漫画仍并行；失败写回时长并保留占位卡。
+- Bridge 漫画页拆 `items` / `videoItems` + `comicCount`/`videoCount`/`videoSort`；`openResource` 视频直达源文件；`count_catalog` 增 `videos`。
+- 前端：设置页实验性拓展（真实开关 + 2 张置灰卡 + 立即扫描 + 冻结提示）；漫画页分段按钮；16:9 视频虚拟网格、VIDEO 角标、时长、补帧/失败占位；视频独立排序（默认文件名 A-Z）；详情时长/分辨率；右键「播放视频」；侧栏与副标题双计数；双皮肤样式与中英文案。
+
+### 验证结果
+- 全量 pytest 403 passed / 74 subtests passed。
+- 新增 `test_comic_video_scan.py`（17）、`test_video_frame_fallback.py`（7）、`src/tests/js/test_comic_video_segment.js`、`qa_comic_video_webengine.py`。
+- 离屏 WebEngine：双皮肤 × 1100/740/600px 的 16:9（实测 1.78）、时长 `12:34`、占位卡、无横向溢出、视频排序、设置页 3 卡与冻结提示全部通过。
+- 手动首帧验收：mp4/mkv/h265 均出帧并写 WebP；损坏文件优雅失败。
+
+### 风险
+- QtMultimedia 的 FFmpeg 插件不含全部编码，失败仅降级占位卡。
+- 视频与漫画共表，排序/冲突/计数/缩略图四处已按 `media_kind` 分流，后续新增漫画查询需沿用该过滤。

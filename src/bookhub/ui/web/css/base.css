@@ -198,6 +198,89 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .collection-rule-actions { position: sticky; bottom: 0; padding-top: 8px; background: var(--glass-strong); }
 }
 
+/* Experimental comic video scan: 16:9 cards for the "video" segment.
+   Structure only; colours come from the active skin. */
+.video-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: var(--card-gap, 18px);
+  align-content: start;
+  overflow-anchor: none;
+}
+.video-card {
+  position: relative; min-width: 0; display: flex; flex-direction: column; gap: 6px;
+  padding: 0; text-align: left; border: 0; background: transparent; cursor: pointer;
+}
+.video-frame {
+  position: relative; width: 100%; aspect-ratio: 16 / 9;
+  overflow: hidden; border-radius: var(--radius);
+  display: grid; place-items: center;
+  outline: var(--cover-selected-width, 2px) solid transparent; outline-offset: 3px;
+  transition: transform 180ms ease, box-shadow 180ms ease, outline-color 160ms ease;
+}
+.video-card:hover .video-frame { transform: translateY(-3px); }
+.video-card.selected .video-frame { outline-color: var(--cover-selected-color, var(--accent)); }
+.video-card:focus-visible { outline: none; }
+.video-card:focus-visible .video-frame { outline: 2px solid var(--accent); outline-offset: 3px; }
+.video-frame img { width: 100%; height: 100%; display: block; object-fit: contain; }
+.video-frame.placeholder { padding: 8px; text-align: center; gap: 6px; }
+.video-frame .ph-icon { font-size: 20px; line-height: 1; }
+.video-frame .ph-text { font-size: 11px; line-height: 1.4; }
+.video-badge {
+  position: absolute; top: 6px; left: 6px; z-index: 2;
+  padding: 2px 6px; border-radius: 999px;
+  font-size: 9.5px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase;
+  pointer-events: none;
+}
+.video-duration {
+  position: absolute; right: 6px; bottom: 6px; z-index: 2;
+  padding: 2px 6px; border-radius: 4px;
+  font-size: 10.5px; font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.video-play { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; opacity: 0; transition: opacity 160ms ease; pointer-events: none; }
+.video-card:hover .video-play, .detail-cover-slot .video-play { opacity: 1; }
+.video-play span {
+  display: grid; place-items: center; width: 40px; height: 40px; padding-left: 3px;
+  border-radius: 999px; font-size: 14px;
+}
+.video-title { min-width: 0; font-size: 12.5px; font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; }
+.video-meta { min-width: 0; font-size: 11px; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spin {
+  width: 18px; height: 18px; border-radius: 50%;
+  border: 2px solid transparent; border-top-color: currentColor;
+  animation: spin 900ms linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Settings · Experimental extensions */
+.experimental-settings-card { min-width: 0; }
+.experimental-card {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 14px;
+  min-width: 0; padding: 12px; margin-top: 10px;
+  border: 1px solid var(--line-dark); border-radius: var(--radius);
+  background: var(--card-bg-soft);
+}
+.experimental-card-copy { min-width: 0; display: grid; gap: 4px; }
+.experimental-card-copy h4 { margin: 0; font-size: 13px; }
+.experimental-card-copy p { margin: 0; color: var(--muted); font-size: 11.5px; line-height: 1.55; max-width: 68ch; }
+.experimental-card.disabled { opacity: 0.52; }
+.experimental-soon-badge {
+  margin-left: 8px; padding: 1px 6px; border-radius: 999px;
+  font-size: 9.5px; font-weight: 700; letter-spacing: 0.04em;
+  color: var(--muted); border: 1px solid var(--line-dark);
+  white-space: nowrap; vertical-align: middle;
+}
+.experimental-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.experimental-freeze-note {
+  display: none; margin: 10px 0 0; padding: 9px 11px;
+  border: 1px dashed var(--line-dark); border-radius: var(--radius);
+  color: var(--muted); font-size: 11.5px; line-height: 1.55;
+}
+.experimental-freeze-note.show { display: block; }
+.comic-segment { flex-wrap: nowrap; }
+.comic-segment button { white-space: nowrap; }
+
 .hidden { display: none !important; }
 
 /* Bottom-centre: clear of the top bar buttons and of the bottom-right toast stack. */

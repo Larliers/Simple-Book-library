@@ -33,9 +33,44 @@ SUPPORTED_EXTENSIONS = (
 )
 COMIC_IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tif", ".tiff")
 COMIC_ARCHIVE_EXTENSIONS = (".cbz",)
+# Experimental video scan (settings key `comic_video_scan_enabled`, default off).
+COMIC_VIDEO_EXTENSIONS = (".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v", ".wmv", ".flv")
+COMIC_MEDIA_KIND_IMAGE_FOLDER = "image_folder"
+COMIC_MEDIA_KIND_CBZ = "cbz"
+COMIC_MEDIA_KIND_VIDEO = "video"
+COMIC_MEDIA_KINDS = {
+    COMIC_MEDIA_KIND_IMAGE_FOLDER,
+    COMIC_MEDIA_KIND_CBZ,
+    COMIC_MEDIA_KIND_VIDEO,
+}
 IMAGE_FOLDER_BOOK_EXTENSION = ".imgfolder"
 TEXT_FILE_EXTENSION = ".txt"
 FB2_ZIP_SUFFIX = ".fb2.zip"
+
+
+def normalize_comic_media_kind(value: object) -> str:
+    """Coerce a stored/supplied media kind to one of ``COMIC_MEDIA_KINDS``.
+
+    Unknown or empty values fall back to ``image_folder`` so legacy rows and older
+    payloads keep their historical meaning.
+    """
+    normalized = str(value or "").strip().lower()
+    return normalized if normalized in COMIC_MEDIA_KINDS else COMIC_MEDIA_KIND_IMAGE_FOLDER
+
+
+def format_media_duration(duration_ms: int | float | None) -> str:
+    """``12:34`` / ``1:00:12`` label for video rows; ``--:--`` when unknown."""
+    try:
+        total_seconds = int(int(duration_ms or 0) / 1000)
+    except (TypeError, ValueError):
+        total_seconds = 0
+    if total_seconds <= 0:
+        return "--:--"
+    hours, remainder = divmod(total_seconds, 3600)
+    minutes, seconds = divmod(remainder, 60)
+    if hours > 0:
+        return f"{hours}:{minutes:02d}:{seconds:02d}"
+    return f"{minutes}:{seconds:02d}"
 
 
 def is_supported_library_file(path: str | Path) -> bool:
@@ -135,6 +170,8 @@ class ComicScanRequest:
     title_conflict_policy: str = COMIC_TITLE_CONFLICT_SKIP_INCOMING
     encoding_preference: str = TEXT_ENCODING_SIMPLIFIED
     scan_strategy: ComicScanStrategy = COMIC_SCAN_STRATEGY_SNAPSHOT
+    # Experimental: collect video files inside comic roots as standalone rows.
+    include_videos: bool = False
 
 
 @dataclass(slots=True)
@@ -183,6 +220,10 @@ class ScanResult:
     image_book_added_count: int = 0
     image_book_updated_count: int = 0
     image_book_detected_folders: int = 0
+    # Experimental video scan counters (kept apart from the comic folder totals).
+    comic_video_detected_count: int = 0
+    comic_video_added_count: int = 0
+    comic_video_updated_count: int = 0
 
     def to_summary(self) -> dict[str, object]:
         return {
@@ -221,6 +262,9 @@ class ScanResult:
             "image_book_added_count": self.image_book_added_count,
             "image_book_updated_count": self.image_book_updated_count,
             "image_book_detected_folders": self.image_book_detected_folders,
+            "comic_video_detected_count": self.comic_video_detected_count,
+            "comic_video_added_count": self.comic_video_added_count,
+            "comic_video_updated_count": self.comic_video_updated_count,
         }
 
 

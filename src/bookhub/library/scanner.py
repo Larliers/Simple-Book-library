@@ -35,10 +35,14 @@ from bookhub.library.formats.cbz import read_cbz_cover_bytes
 from bookhub.library.models import (
     COMIC_ARCHIVE_EXTENSIONS,
     COMIC_IMAGE_EXTENSIONS,
+    COMIC_MEDIA_KIND_CBZ,
+    COMIC_MEDIA_KIND_IMAGE_FOLDER,
+    COMIC_MEDIA_KIND_VIDEO,
     COMIC_SCAN_STRATEGY_FULL,
     COMIC_TITLE_CONFLICT_POLICIES,
     COMIC_TITLE_CONFLICT_PREFER_NEWER,
     COMIC_TITLE_CONFLICT_SKIP_INCOMING,
+    COMIC_VIDEO_EXTENSIONS,
     ComicScanRequest,
     HashStrategy,
     IMAGE_FOLDER_BOOK_EXTENSION,
@@ -282,10 +286,22 @@ def _remove_missing_books_in_scope(
     return removed, min(stale_image_folder_count, removed)
 
 
-def _remove_missing_comics_in_scope(repository: LibraryRepository, roots: list[str]) -> int:
+def _remove_missing_comics_in_scope(
+    repository: LibraryRepository,
+    roots: list[str],
+    *,
+    include_videos: bool = True,
+) -> int:
+    """Delete comic rows whose source vanished.
+
+    Video rows are frozen while the experimental video scan is off: their files are not
+    rescanned, so a temporarily unavailable drive must not wipe the collected metadata.
+    """
     records = repository.list_comics_in_roots(roots=roots)
     stale_ids: list[int] = []
     for record in records:
+        if not include_videos and str(record.get("media_kind") or "") == COMIC_MEDIA_KIND_VIDEO:
+            continue
         path_value = str(record.get("path") or "")
         if not path_value:
             continue
@@ -297,7 +313,12 @@ def _remove_missing_comics_in_scope(repository: LibraryRepository, roots: list[s
             continue
         stale_ids.append(comic_id)
         title = str(record.get("title") or "Unknown")
-        kind = "comic_archive" if source.suffix.lower() in COMIC_ARCHIVE_EXTENSIONS else "comic_folder"
+        if source.suffix.lower() in COMIC_ARCHIVE_EXTENSIONS:
+            kind = "comic_archive"
+        elif source.suffix.lower() in COMIC_VIDEO_EXTENSIONS:
+            kind = "comic_video"
+        else:
+            kind = "comic_folder"
         _log_missing_entry(
             resource_type=kind,
             title=title,
@@ -468,6 +489,172 @@ def _collect_cbz_candidates(root: Path, max_depth: int) -> list[Path]:
                 found.append(current_path / name)
     found.sort(key=lambda item: str(item).lower())
     return found
+
+
+def _collect_video_candidates(root: Path, max_depth: int) -> list[Path]:
+    """Video files anywhere inside a comic root, down to ``max_depth``."""
+    found: list[Path] = []
+    root_parts = len(root.parts)
+    for current_dir, dir_names, file_names in os.walk(root):
+        current_path = Path(current_dir)
+        relative_depth = len(current_path.parts) - root_parts
+        if relative_depth >= max_depth:
+            dir_names[:] = []
+            continue
+        for name in file_names:
+            if Path(name).suffix.lower() in COMIC_VIDEO_EXTENSIONS:
+                found.append(current_path / name)
+    found.sort(key=lambda item: str(item).lower())
+    return found
+
+
+def _unique_video_title(video_path: Path, used_titles: set[str]) -> str:
+    """Human-readable, stable per-root title for a video row.
+
+    Chapter folders commonly repeat names like ``01.mp4``, so a clash appends the
+    parent folder name (``01 · 第01话``) before falling back to a numeric suffix.
+    """
+    stem = video_path.stem.strip() or video_path.name
+    candidate = stem
+    if candidate.casefold() in used_titles:
+        parent_name = video_path.parent.name.strip()
+        if parent_name and parent_name.casefold() != stem.casefold():
+            candidate = f"{stem} · {parent_name}"
+    if candidate.casefold() in used_titles:
+        suffix = 2
+        base = candidate
+        while f"{base} ({suffix})".casefold() in used_titles:
+            suffix += 1
+        candidate = f"{base} ({suffix})"
+    used_titles.add(candidate.casefold())
+    return candidate
+
+
+def _scan_videos_for_root(
+    repository: LibraryRepository,
+    result: ScanResult,
+    *,
+    root: Path,
+    normalized_root: str,
+    max_depth: int,
+    existing_by_path: dict[str, dict[str, Any]],
+    progress_cb: ScanProgressCallback | None,
+) -> None:
+    """Experimental: index video files under one comic root as their own rows.
+
+    Videos are stored without a cover; the thumbnail worker extracts the first frame
+    later (see ``thumbnail_tasks.regenerate_comic_thumbnails``). An unchanged
+    ``size:mtime`` token skips the row while keeping the existing frame and metadata.
+    """
+    try:
+        video_paths = _collect_video_candidates(root, max_depth=max_depth)
+    except OSError as exc:
+        result.comic_errors.append(f"Comic video traversal failed for {normalized_root}: {exc}")
+        return
+    if not video_paths:
+        return
+
+    # First pass: keep every stored title that still belongs to the same path, so a
+    # rescan reproduces identical names and only genuinely new files get disambiguated.
+    stored_titles: dict[str, str] = {}
+    for record in existing_by_path.values():
+        if str(record.get("comic_root") or "") != normalized_root:
+            continue
+        if str(record.get("media_kind") or "") != COMIC_MEDIA_KIND_VIDEO:
+            continue
+        record_path = str(record.get("path") or "")
+        record_title = str(record.get("title") or "").strip()
+        if record_path and record_title:
+            stored_titles[record_path] = record_title
+
+    used_titles: set[str] = set()
+    total = len(video_paths)
+    for index, video_path in enumerate(video_paths, start=1):
+        result.comic_video_detected_count += 1
+        normalized_video = repository.normalize_path(video_path)
+        existing = existing_by_path.get(normalized_video)
+        try:
+            stat = video_path.stat()
+        except OSError as exc:
+            result.comic_errors.append(f"Comic video stat failed for {normalized_video}: {exc}")
+            continue
+        token = f"{int(stat.st_size)}:{int(stat.st_mtime)}"
+        existing_token = str(existing.get("folder_size_mtime") or "") if isinstance(existing, dict) else ""
+        existing_thumb = str(existing.get("thumbnail_path") or "") if isinstance(existing, dict) else ""
+        thumb_file = uri_to_path(existing_thumb)
+        has_valid_thumb = bool(thumb_file and thumb_file.exists() and thumb_file.is_file())
+        snapshot_unchanged = bool(existing) and existing_token == token
+        need_thumbnail = not snapshot_unchanged or not has_valid_thumb
+
+        if need_thumbnail:
+            result.comic_thumbnail_enqueued_count += 1
+
+        stored_title = stored_titles.get(normalized_video, "")
+        if stored_title and stored_title.casefold() not in used_titles:
+            title = stored_title
+            used_titles.add(title.casefold())
+        else:
+            title = _unique_video_title(video_path, used_titles)
+
+        if snapshot_unchanged and isinstance(existing, dict):
+            # Keep the already extracted frame facts; only re-affirm the row exists.
+            payload = {
+                "path": normalized_video,
+                "title": title,
+                "comic_root": normalized_root,
+                "media_kind": COMIC_MEDIA_KIND_VIDEO,
+                "cover_image_path": None,
+                "thumbnail_path": existing.get("thumbnail_path"),
+                "cover_fingerprint": existing.get("cover_fingerprint"),
+                "folder_size_mtime": token,
+                "folder_mtime": int(stat.st_mtime),
+                "folder_modified_at": int(stat.st_mtime),
+                "image_count": 0,
+                "duration_ms": int(existing.get("duration_ms") or 0),
+                "media_width": int(existing.get("media_width") or 0),
+                "media_height": int(existing.get("media_height") or 0),
+                "info_text": None,
+            }
+        else:
+            # Source changed (or brand new): drop the stale frame so the worker re-extracts.
+            payload = {
+                "path": normalized_video,
+                "title": title,
+                "comic_root": normalized_root,
+                "media_kind": COMIC_MEDIA_KIND_VIDEO,
+                "cover_image_path": None,
+                "thumbnail_path": None,
+                "cover_fingerprint": None,
+                "folder_size_mtime": token,
+                "folder_mtime": int(stat.st_mtime),
+                "folder_modified_at": int(stat.st_mtime),
+                "image_count": 0,
+                "duration_ms": 0,
+                "media_width": 0,
+                "media_height": 0,
+                "info_text": None,
+            }
+
+        inserted = repository.upsert_comic(payload)
+        if inserted:
+            result.comic_video_added_count += 1
+        else:
+            result.comic_video_updated_count += 1
+        existing_by_path[normalized_video] = {
+            "path": normalized_video,
+            "title": payload["title"],
+            "comic_root": normalized_root,
+            "media_kind": COMIC_MEDIA_KIND_VIDEO,
+            "thumbnail_path": payload["thumbnail_path"],
+            "cover_fingerprint": payload["cover_fingerprint"],
+            "folder_size_mtime": token,
+            "folder_mtime": int(stat.st_mtime),
+            "folder_modified_at": int(stat.st_mtime),
+            "duration_ms": payload["duration_ms"],
+            "media_width": payload["media_width"],
+            "media_height": payload["media_height"],
+        }
+        _emit_scan_progress(progress_cb, index, total, normalized_video, result)
 
 
 def _apply_comic_title_conflict(
@@ -648,9 +835,14 @@ def scan_comic_roots(
     if title_conflict_policy not in COMIC_TITLE_CONFLICT_POLICIES:
         title_conflict_policy = COMIC_TITLE_CONFLICT_SKIP_INCOMING
     encoding_preference = normalize_encoding_preference(request.encoding_preference)
+    include_videos = bool(request.include_videos)
     per_root_strategy_enabled = repository.get_per_root_scan_strategy_enabled()
     scanned_roots = [repository.normalize_path(root.path) for root in request.roots]
-    removed_missing = _remove_missing_comics_in_scope(repository, scanned_roots)
+    removed_missing = _remove_missing_comics_in_scope(
+        repository,
+        scanned_roots,
+        include_videos=include_videos,
+    )
     repository.backfill_comic_folder_modified_at()
     if removed_missing > 0:
         result.removed_missing_count += removed_missing
@@ -754,6 +946,7 @@ def scan_comic_roots(
                 "path": normalized_folder,
                 "title": folder_path.name,
                 "comic_root": normalized_root,
+                "media_kind": COMIC_MEDIA_KIND_IMAGE_FOLDER,
                 "cover_image_path": normalized_cover,
                 "thumbnail_path": thumbnail_path,
                 "cover_fingerprint": current_fingerprint,
@@ -887,6 +1080,7 @@ def scan_comic_roots(
                 "path": normalized_cbz,
                 "title": title,
                 "comic_root": normalized_root,
+                "media_kind": COMIC_MEDIA_KIND_CBZ,
                 "cover_image_path": cover_key,
                 "thumbnail_path": thumbnail_path,
                 "cover_fingerprint": current_fingerprint,
@@ -911,6 +1105,17 @@ def scan_comic_roots(
                 "info_text": None,
             }
             _emit_scan_progress(progress_cb, cbz_index, len(cbz_files), normalized_cbz, result)
+
+        if include_videos:
+            _scan_videos_for_root(
+                repository,
+                result,
+                root=root,
+                normalized_root=repository.normalize_path(root),
+                max_depth=max_depth,
+                existing_by_path=existing_by_path,
+                progress_cb=progress_cb,
+            )
 
     if result.comic_large_image_downscaled_count > 0:
         result.warnings.append(

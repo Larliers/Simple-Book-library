@@ -23,6 +23,7 @@ docs/assets/screenshots/
 ```text
 项目根目录/
 ├─ collection-rules-prototype.html   # 集合规则、作者自动归档与标签文字高亮的视觉/交互参考；单文件内联 CSS/JS，使用独立虚构数据
+├─ experimental-video-prototype.html # 实验性拓展（漫画视频识别）视觉/交互参考；6 张画板（视频分段/漫画分段对比/实验性设置页/扫描与补帧/首帧失败降级/合集混排右键），双皮肤与网格密度切换，独立虚构数据，不参与打包
 └─ 启动书库.cmd                       # 源码工作区双击启动项；优先使用本地 .venv 的 pythonw，发行目录可启动 main.exe
 
 Simple-Book-library-Dev_Document/UI/
@@ -57,9 +58,13 @@ src/
 │  │  ├─ test_quick_add.js
 │  │  ├─ test_multi_select.js
 │  │  ├─ test_interaction_refresh.js
+│  │  ├─ test_comic_video_segment.js
 │  │  └─ test_collection_rules.js
 │  ├─ test_comic_preview_pipeline.py
 │  ├─ test_comic_page_cache.py
+│  ├─ test_comic_video_scan.py
+│  ├─ test_video_frame_fallback.py
+│  ├─ qa_comic_video_webengine.py
 │  ├─ test_rule_engine.py
 │  ├─ test_rule_preview.py
 │  ├─ test_text_rule_structure_parser.py
@@ -147,6 +152,7 @@ src/
    │  ├─ thumbnail_tasks.py
    │  ├─ thumbnail_worker.py
    │  ├─ text_cover.py
+   │  ├─ video_frame.py
    │  └─ worker.py
    └─ ui/
       ├─ __init__.py
@@ -194,6 +200,10 @@ src/
 - `src/tests/test_text_encoding.py`：TXT 编码探测回归（GBK/GB18030、UTF-8 BOM、简/繁偏好、低置信双候选、规则预览 `detectedEncoding`）。
 - `src/tests/test_missed_cleanup.py`：启动时清理遗留 `is_missing=1` 行；确认无 Missed 恢复 API；扫描缺失清理遇 `PermissionError` 时保留记录并记日志、真正删除的文件仍被清理。
 - `src/tests/test_comic_preview_pipeline.py`：漫画快扫占位与后台并行补图回归测试（占位复制、压缩替换、原图删除、超大图降采样、排序顺序、GIF/BMP/TIFF 入库与 GIF 首帧封面）。
+- `src/tests/test_comic_video_scan.py`：实验性漫画视频扫描回归；覆盖开关开/关、任意层级与纯视频文件夹入库、标题重名补父目录名且重扫稳定、未变跳过与改文件后清封面、关闭时冻结不删除、重新开启后恢复缺失清理、视频不参与漫画同名冲突、`count_catalog` 拆分 `videos`、视频独立排序与 `update_comic_video_metadata` 往返、旧 CBZ 行回填 `media_kind`。
+- `src/tests/test_video_frame_fallback.py`：首帧提取降级回归；源缺失/路径为空/目录/无 Qt 应用时返回 `ok=False` 而不抛异常，输出强制 `.webp`；真实解码依赖媒体样本，走本地手动验收。
+- `src/tests/js/test_comic_video_segment.js`：以 Node `vm` 与最小 DOM 假件执行生产 `app.js`；覆盖视频时长/分辨率格式化、16:9 网格度量、开关关闭时无分段按钮、漫画页分段计数与切换、视频分段默认文件名排序且不改漫画排序、合集详情不出现分段、视频卡占位/角标/时长/双击路由、详情面板时长与分辨率、侧栏 `videos` 计数文案。
+- `src/tests/qa_comic_video_webengine.py`：独立离屏 Qt WebEngine 验收；临时库含 1 漫画 + 2 视频，检查开关关闭时无分段、开启后双皮肤 1100/740/600px 的 16:9 卡片比例、时长角标、补帧占位、横向溢出、视频排序与设置页实验性拓展（真实开关 + 两张即将推出 + 冻结提示）；可用 `--shots` 导出截图。
 - `src/tests/test_cover_grid_settings.py`：封面选中边框归一化（颜色默认空字符串表示跟随皮肤）与 Repository 偏好持久化；`ui_defaults_migration_v1` 只改旧默认值且只跑一次（含 Text Novel Grid/List、Text 规则预览高度/窗口尺寸/预设、随机推荐密度，以及原八项空绑定和新增五项默认快捷键的合法值、冲突、清除、旧配置兼容与重启持久化）；已不再依赖旧 Widgets 页。
 - `src/tests/test_web_bridge_smoke.py`：漫画规则扩展覆盖无预览保存与成员重算、旧令牌不阻塞最新配置、空条件/关闭方式校验及书籍/小说预览要求隔离；Web Bridge / scheme / Text Rules CRUD 冒烟；`NAV_ITEMS` 含图书馆/书籍合集/文本小说/小说合集/漫画/漫画合集/随机推荐/标签管理；验证 Library/Text Novel 排序与系列 payload、持久化、搜索保序及 sort 事件，以及推荐、标签高亮与忽略名单、Quick Add、目录策略、更新、资源格式、合集、漫画、`.imgfolder` 打开路径/角标和 UI 皮肤热切换入口；`saveTextRules` 的 `scanned` 如实反映宿主是否接受扫描；标签/收藏/合集 CRUD 只推受影响资源族且 `partial: true`、网格载荷不含 `info`、详情仍带预览；调用 Node 夹具 `test_interaction_refresh.js`。
 - `src/tests/test_collection_rules.py`：集合规则来源原名与元数据字段匹配、漫画来源文件路径子树匹配、v1/v2 兼容、旧库系列/标签迁移、三类隔离、空值/逐项标签语义、手动/规则双来源、排除生命周期、两种关闭方式、手动/批量标签即时重算及原子回滚、扫描后重算/失败隔离回归。
@@ -239,7 +249,7 @@ src/
 - `src/bookhub/library/repository.py`：SQLite 读写中心；设置、书籍、合集、收藏、标签操作；`books.series` 与导入/手动保留/手动排除标签列由旧库启动迁移，既有文本标签作为保留基线，`tags_json` 始终为有效合并值；`upsert_book` 在载荷未带 `tags_json`/`status` 时于同一连接内沿用库中旧值，书籍重扫不再清空手动标签；`get_book_row_by_resource_id` / `get_comic_row_by_resource_id` 按索引单行读取，与 `list_books` / `list_comics` 共用列清单和行转换；网格列数 0 表示自动（默认）、视口缓冲 1-6 默认 2、卡片间距默认 18、选中描边颜色空字符串表示跟随皮肤，`_migrate_ui_defaults_v1` 一次性把恰好等于旧默认的四项改为新默认；合集成员/书籍所属合集查询只捕获 `sqlite3.Error`，写扫描日志后返回空列表；手动/批量标签写入与受影响资源规则成员变化同事务；文本小说作者预设按作者键批量归档并保留双来源和排除；Library/Text Novel 共用文件日期、标题、作者、标签、路径的稳定 SQL 排序，小说另支持系列，主页/合集分别持久化；快捷键持久化保留旧绑定并仅为缺失的新动作填默认键位；`count_catalog()` 一次聚合返回图书馆、文本小说和漫画的可见主页总数，三类都排除已标记缺失的记录；`sidebar_title` 缺省空字符串，`set_sidebar_title()` 去掉首尾空白和换行，超过 32 字拒绝且不写库；其余包含 Quick Add、缩略图、推荐、扫描策略和 UI 偏好。
   - 标签高亮以 `app_settings.tag_highlights` 存储原名到颜色的映射与当前书库自定义色列表，四种更新操作在单次事务内读写；隐藏标签记录保留，无需表迁移。
   - 标签目录忽略名单以 `app_settings.ignored_tags` 存储精确原名数组，缺省为空且不建表；`ignore` / `restore` 在单次事务内读写。该名单只过滤 `get_tag_catalog`，不改 `tags_json`，也不写入文本小说每本的 `hidden_tags_json`。
-- `src/bookhub/library/scanner.py`：目录扫描与文件过滤；Library 单次 `os.walk` 同时入库 PDF/EPUB/HTML/MD/FB2/DOCX 与 `.imgfolder` 图片书，文件书载荷不携带 `tags_json`/`status` 以保留用户标签与阅读状态，候选限定根下 1～`scan_depth` 层、无子目录、至少 3 图且图片严格多于其他文件，目录快照采用直接文件名/size/mtime_ns，自然序首图写 `cover_image_path`，失去资格删除记录与关联，根遍历失败不清理；三类缺失清理经 `_source_missing` 只把 `FileNotFoundError`/`NotADirectoryError` 视为丢失，其余 IO 错误记日志并保留记录；Comic 入库叶子图片文件夹与 CBZ；Text 为 TXT 并复用 `text_cover.py` 完成同名 sidecar 选择、指纹和缓存，有效 manual 优先、损坏图 warning 降级；每次扫 TXT 都用当前根 `rules_json` 重抽 title/author/series/tag，系列独立写库，文件+封面未变只窄更新元数据，指纹或封面变了才整本 upsert；导入标签与手动意图合并，不把 `series:` 写入 `tags_json`；文本入库写入 `file_mtime`；其余包含目录策略、漫画快照/full、同名冲突、失踪清理、文本编码和进度语义。
+- `src/bookhub/library/scanner.py`：目录扫描与文件过滤；Library 单次 `os.walk` 同时入库 PDF/EPUB/HTML/MD/FB2/DOCX 与 `.imgfolder` 图片书，文件书载荷不携带 `tags_json`/`status` 以保留用户标签与阅读状态，候选限定根下 1～`scan_depth` 层、无子目录、至少 3 图且图片严格多于其他文件，目录快照采用直接文件名/size/mtime_ns，自然序首图写 `cover_image_path`，失去资格删除记录与关联，根遍历失败不清理；三类缺失清理经 `_source_missing` 只把 `FileNotFoundError`/`NotADirectoryError` 视为丢失，其余 IO 错误记日志并保留记录；Comic 入库叶子图片文件夹与 CBZ（分别写 `media_kind=image_folder|cbz`）；Text 为 TXT 并复用 `text_cover.py` 完成同名 sidecar 选择、指纹和缓存，有效 manual 优先、损坏图 warning 降级；每次扫 TXT 都用当前根 `rules_json` 重抽 title/author/series/tag，系列独立写库，文件+封面未变只窄更新元数据，指纹或封面变了才整本 upsert；导入标签与手动意图合并，不把 `series:` 写入 `tags_json`；文本入库写入 `file_mtime`；其余包含目录策略、漫画快照/full、同名冲突、失踪清理、文本编码和进度语义。实验性视频：`include_videos` 开启时 `_scan_videos_for_root()` 在漫画根下 ≤`max_depth` 收集视频文件、每个文件一行（`media_kind=video`、无 `cover_image_path`、`image_count=0`），标题取文件名 stem、同根重名补父目录名（`01 · 第01话`）再退序号，且按路径复用已存标题保证重扫稳定；`size:mtime` 快照未变且封面有效时跳过，文件变化清空旧封面并计入 `comic_thumbnail_enqueued_count`；关闭开关时 `_remove_missing_comics_in_scope` 跳过视频行（冻结语义），重新开启才恢复缺失清理。
 - `src/bookhub/library/text_cover.py`：Text Novel 同名封面的共享服务；按 `.webp/.png/.jpg/.jpeg` 选择同 stem 图片，计算路径+size+mtime_ns 指纹，并生成 360×540 以内 WebP 缓存，供扫描与设置页重建任务复用。
 - `src/bookhub/library/text_encoding.py`：TXT 统一读入；`DecodeResult` / `detect_and_decode`；UTF-8 优先，64KB 样本经 charset-normalizer 按 `text_encoding_preference`（简/繁/自动）排名；简体永不选 Big5，繁体优先 Big5；低置信时 GB18030↔UTF-8 双候选回退。
 - `src/bookhub/library/data_paths.py`：缩略图缓存目录解析；默认经 `app_paths.default_preview_dir()`（dev：`img_preview/`，打包：exe 同级）；空/相对/不可写路径回退默认；`preview_cache` 模式枚举。
@@ -251,7 +261,7 @@ src/
 - `src/bookhub/library/update_check_worker.py`：`UpdateCheckWorker(QThread)` 后台执行更新检查并通过 `result_ready` 信号回传 JSON，避免阻塞 WebEngine UI 线程；不再覆盖 `QThread.finished`，宿主借原生 `finished` 执行 `deleteLater`。
 - `src/bookhub/library/metadata.py`：元数据提取与缩略图生成（WebP，`file://` 路径）；`extract_metadata_by_extension` / `build_thumbnail_by_extension` 显式分派 PDF/EPUB/HTML/MD/FB2/DOCX；`extension_lower` 识别 `.fb2.zip`；`compute_fingerprints` 按策略分级读盘（`size_mtime` 仅 stat、`quick` 前 4MB、`sha256` 整文件）；`build_metadata_tags` 不再把 author/publisher/language 拼进 `tags_json`。
 - `src/bookhub/library/collection_rules.py`：独立集合规则匹配器；v2 条件新增 `field`，v1 自动按来源原名读取；按 Book/Text/Comic kind 限定已存字段，支持五种操作符、逐条件大小写、空值拒绝和标签逐项匹配，不复用 Text Rules。漫画另有 `source_path`，对已入库 `path` 做现有操作符匹配，比较前把 `/` 与 `\` 视为同一分隔符；书籍和文本小说不能使用该字段。
-- `src/bookhub/library/models.py`：扫描/任务的数据结构定义（含 `TaskCancelled`：由 worker 进度回调抛出、在文件之间停止后台任务；含 `LibraryScanRoot`/`ComicScanRoot`/`TextScanRoot` 可空 `scan_strategy`；`resolve_library_hash_strategy` / `resolve_comic_scan_strategy`——总开关关时忽略根覆盖、开时 NULL 继承全局）；`IMAGE_FOLDER_BOOK_EXTENSION=.imgfolder`；`ScanResult.to_summary()` 输出图片书识别/新增/更新/失效移除指标及历史别名键；`ComicScanRequest.scan_strategy` 全局默认 `snapshot`；`TextScanRequest.hash_strategy` 默认 `quick` 并携带 `encoding_preference`；`ComicScanRequest.title_conflict_policy` / `encoding_preference`；`COMIC_IMAGE_EXTENSIONS` 含 jpg/png/webp/gif/bmp/tif/tiff。
+- `src/bookhub/library/models.py`：扫描/任务的数据结构定义（含 `TaskCancelled`：由 worker 进度回调抛出、在文件之间停止后台任务；含 `LibraryScanRoot`/`ComicScanRoot`/`TextScanRoot` 可空 `scan_strategy`；`resolve_library_hash_strategy` / `resolve_comic_scan_strategy`——总开关关时忽略根覆盖、开时 NULL 继承全局）；`IMAGE_FOLDER_BOOK_EXTENSION=.imgfolder`；`ScanResult.to_summary()` 输出图片书识别/新增/更新/失效移除指标及历史别名键；`ComicScanRequest.scan_strategy` 全局默认 `snapshot`；`TextScanRequest.hash_strategy` 默认 `quick` 并携带 `encoding_preference`；`ComicScanRequest.title_conflict_policy` / `encoding_preference`；`COMIC_IMAGE_EXTENSIONS` 含 jpg/png/webp/gif/bmp/tif/tiff。实验性视频扫描：`COMIC_VIDEO_EXTENSIONS`（mp4/mkv/webm/mov/avi/m4v/wmv/flv，gif 仍按图片页）、`COMIC_MEDIA_KIND_IMAGE_FOLDER|CBZ|VIDEO` 与 `normalize_comic_media_kind()`（未知值回退 `image_folder`）、`format_media_duration()`（`12:34` / `1:00:12` / 未知 `--:--`）、`ComicScanRequest.include_videos`（默认关）与 `ScanResult.comic_video_detected_count` / `comic_video_added_count` / `comic_video_updated_count`。
 - `src/bookhub/library/media_sanitizer.py`：封面图消毒；GIF/多帧图 `seek(0)` 后转 RGB PNG。
 - `src/bookhub/library/text_rules/rule_models.py`：Text Novel 规则模型（`ImportRule`/`RuleStep`/`RuleContext`/`RuleResult`，含预览 warning 字段）。
 - `src/bookhub/library/text_rules/rule_engine.py`：规则执行器与规则链回退（`apply_rule`、`apply_rule_chain`），透传步骤 warning。
@@ -262,7 +272,8 @@ src/
 - `src/bookhub/library/text_rules/rule_examples.py`：默认规则链示例；无自定义 title 时注入的默认标题链先剥 `Title:`/`Title：`/`标题：`/`标题:`，否则完整首行 trim，再文件名 `《》` 与 stem，不再默认 `take_after_text("T")`。
 - `src/bookhub/library/text_rules/rule_catalog.py`：Text Rules Web 元数据目录（fields/sources/step 分类与参数表单、内置模板、常用正则、帮助章节）；行处理含 `loop_lines` 与 `loop_inline`；`describe_step_catalog()` 供 Bridge 下发。
 - `src/bookhub/library/worker.py`：扫描任务线程包装；汇总 Library/Comic/Text 后、写报告前按 scope 原子重算已启用集合规则并写 `collection_rules` 统计；规则失败保留扫描结果、回滚本轮规则成员变更并写 warning/错误日志；进度回调检查 `isInterruptionRequested`，被中断时抛 `TaskCancelled` 并静默结束，不写报告、不重算规则；其余负责根策略、扫描参数和进度透传。
-- `src/bookhub/library/thumbnail_tasks.py`：Library/Comic/Text Novel 缩略图清理与重建任务实现；`.imgfolder` 首图先消毒为首帧再生成 420×620 边界 WebP，Library 重建保留有效 manual，否则只使用数据库 `cover_image_path`；cleanup 仅 `unlink` `preview_dir` 内路径；Text Novel 清空时清除封面来源/指纹，重建时保留有效 manual 并从当前 sidecar 恢复；漫画 `cover_fingerprint` 以 `manual:` 开头时跳过 regenerate；漫画重建线程池退出时 `cancel_futures`，取消后不再等待排队任务；`resolve_comic_open_path()` 解析漫画外部打开路径。
+- `src/bookhub/library/thumbnail_tasks.py`：Library/Comic/Text Novel 缩略图清理与重建任务实现；`.imgfolder` 首图先消毒为首帧再生成 420×620 边界 WebP，Library 重建保留有效 manual，否则只使用数据库 `cover_image_path`；cleanup 仅 `unlink` `preview_dir` 内路径；Text Novel 清空时清除封面来源/指纹，重建时保留有效 manual 并从当前 sidecar 恢复；漫画 `cover_fingerprint` 以 `manual:` 开头时跳过 regenerate；漫画重建线程池退出时 `cancel_futures`，取消后不再等待排队任务；`resolve_comic_open_path()` 解析漫画外部打开路径（`media_kind=video` 直接返回视频文件本身，不返回首帧图）。实验性视频分流：`media_kind=video` 的行走 `render_video_first_frame()`（QtMultimedia 取首帧并按需降采样存 WebP），在主线程串行执行、单条超时跳过，成功后写 `thumbnail_path` + `duration_ms`/分辨率，失败仍尽量写入时长分辨率并保留占位卡；`cleanup_comic_thumbnails` 对视频行按视频路径推导缓存名清理。
+- `src/bookhub/library/video_frame.py`：实验性视频首帧提取；`extract_video_frame(video_path, output_path, timeout_ms=4000)` 用 `QMediaPlayer + QVideoSink + QEventLoop + QTimer` 抓首帧，长边压到 1280 内并保存 WebP（缺 WebP 写出时回退 PNG），同时返回 `duration_ms` 与源分辨率；无 Qt 应用、源缺失、损坏或不支持编码一律返回 `VideoFrameResult(ok=False, reason=...)`，绝不向上抛异常；`qt_multimedia_available()` 供降级判断。依赖 PySide6 自带 FFmpeg 后端插件，不新增运行时依赖。
 - `src/bookhub/library/thumbnail_worker.py`：缩略图任务线程包装；构造时可注入 `preview_dir`，按 `library|comic|text_novel` scope 分派 cleanup/regenerate；进度回调支持中断取消。
 - `src/bookhub/library/error_logs.py`：扫描/冲突日志读写；目录经 `app_paths.default_log_dir()`（dev：`src/Scan_error_logs/`，打包：exe 同级）。
 
@@ -280,7 +291,7 @@ src/
 - `src/bookhub/ui/web_scheme.py`：`app://` 自定义 URL scheme；`register_app_scheme()`（须在 QApplication 前调用）、`to_local_path()`（`file://`/裸路径归一化）、`AppSchemeHandler`（`app://app/*` 服务 `web/` 静态资源含 woff2 字体；`app://img/x?p=` 仅服务白名单封面图，越权拒绝）。
 - `src/bookhub/ui/web/index.html`：玻璃拟态 UI 骨架（侧栏含 Import Books、可点击的 `#brandTitle` 与品牌区 `#brandCatalog` 收录计数、顶栏/主区/详情栏/遮罩/toast/右键菜单挂载点）；公共 `base.css` 常驻，初始 Glass link 以 `data-skin-link/data-skin` 标记并由 `app.js` 与 Vaporwave 缓存原子切换；`data-ui-skin` + `data-theme` 双轴，`#vwSceneMount` 供蒸汽波背景层。
 - `src/bookhub/ui/web/fonts/`：蒸汽波 Web 字体（Sora/Space Mono woff2 + OFL.txt）；`skins/vaporwave/fonts.css` 以从皮肤目录返回三级的相对 URL 解析为 `app://app/fonts/*`，不依赖 CDN。
-- `src/bookhub/ui/web/css/base.css`：布局/结构/动画（无 skin 色板）；`.app-shell` 侧栏与详情栏宽度用 `clamp()` 随屏宽放大；缩放百分比提示（底部居中，`zoomIndicatorIn` 动画保留水平居中）与设置页缩放行的结构样式；集合规则五控件条件行在 740px/600px 逐级降为单列，设置双栏降单栏；作者归档控制、分页预览和集合角标共用结构，窄屏降栏；Glass/Vaporwave 由各皮肤色板提供视觉变量。
+- `src/bookhub/ui/web/css/base.css`：布局/结构/动画（无 skin 色板）；`.app-shell` 侧栏与详情栏宽度用 `clamp()` 随屏宽放大；缩放百分比提示（底部居中，`zoomIndicatorIn` 动画保留水平居中）与设置页缩放行的结构样式；集合规则五控件条件行在 740px/600px 逐级降为单列，设置双栏降单栏；作者归档控制、分页预览和集合角标共用结构，窄屏降栏；Glass/Vaporwave 由各皮肤色板提供视觉变量。实验性视频分段结构：`.video-grid` / `.video-card` / `.video-frame`（`aspect-ratio: 16/9` + `object-fit: contain`）/ `.video-badge` / `.video-duration` / `.video-play` / 补帧与失败占位、`.comic-segment`、设置页 `.experimental-card`、`.experimental-soon-badge` 与 `.experimental-freeze-note`。
   - 标签名称卡片与右键色盘的共享结构在此定义；高亮底色混合当前皮肤背景，卡片不绘制边框或内阴影，名称文字沿用原色，圆点与数量不变。忽略名单行与名称共用同一基础样式，长标签名可换行，取消按钮不把设置卡撑出横向滚动。
 - `src/bookhub/ui/web/css/app.css`：legacy 入口，`@import` glass bundle（兼容旧引用）。
 - `src/bookhub/ui/web/css/skins/glass/tokens.css`：玻璃拟态 day/night CSS 变量。
@@ -311,6 +322,7 @@ src/
 - `src/bookhub/ui/viewmodels/library_viewmodel.py`：Library/Text/Comic 资源查询过滤、字段前缀搜索（`title:`/`author:`/`tag:`）、普通 query 匹配 title/author/tags/path/info_text、视图模式、搜索建议状态。
 
 ## 4. 当前关键实现（简要）
+- 2026-12-12 实验性拓展 · 漫画视频识别（main，未发布）：`comics` 表新增 `media_kind`（`image_folder`/`cbz`/`video`）与 `duration_ms`/`media_width`/`media_height`；实验开关 `comic_video_scan_enabled` 默认关，开启后漫画扫描把根下 ≤5 层的视频按文件入库（纯视频文件夹也能入库），关闭时扫描跳过且不删已入库行（冻结）；首帧由后台缩略图任务用 QtMultimedia 抓取并压成 WebP，失败保留占位卡；漫画页顶栏新增「漫画 | 视频」分段（仅开关开启时出现），视频分段用 16:9 横卡、默认文件名排序、双击交给系统播放器；视频可加入漫画合集并在详情混排；侧栏与副标题分开统计漫画/视频数。
 - 2026-11-15 阶段 D 交互与刷新（main，未发布）：标签/收藏/合集改动只推受影响页面，当前页滚动与选中保持；资源推送去掉预览全文与逐项文件检查，载荷约降 70%；详情/打开文件夹改单行查询；标签范围切换只发一次请求，添加根目录不再刷新标签页；搜索与建议防抖、建议框支持方向键/Enter/Esc；Toast 最多 3 条并合并重复；列表单行省略且虚拟行距按实测；修复同页重渲染滚动归零；网格设置即时生效；缩放提示移到底部居中。
 - 2026-11-15 阶段 B 4K 大屏优化（main，未发布）：自动列数并按像素比限制卡宽（4K 200% 下封面不再放大）；缓冲默认 2 屏、封面 lazy；Glass 主区不再实时模糊；侧栏/详情区随屏宽放大；卡片间距与选中描边设置生效并一次性迁移旧默认；Ctrl+滚轮显示缩放百分比，Ctrl+0 重置。
 - 2026-11-15 阶段 A 修复（main，未发布）：缺失清理只把「确实不存在」当丢失；合集查询错误写日志；三类后台任务统一互斥；关窗时协作取消扫描与缩略图任务；更新检查线程不再泄漏。A-2 路径大小写问题经实验证伪。
@@ -387,6 +399,7 @@ src/
 ## 5. 边界与约束
 - 当前导入粒度：目录导入（不支持单文件导入）。
 - 当前支持格式：Library 支持 PDF/EPUB/HTML/Markdown/FB2/DOCX，以及符合门槛并以 `.imgfolder` 标识的图片文件夹书籍；Comic 支持目录封面提取与 CBZ；Text Novel 支持 TXT（含预览、规则导入、同名 sidecar 封面）。
+- 实验性视频（默认关闭）：只识别漫画根目录内 ≤5 层的 `mp4/mkv/webm/mov/avi/m4v/wmv/flv`（`.gif` 仍按漫画图片页处理），不进总书库；首帧依赖 PySide6 自带 QtMultimedia 后端，编码不受支持时仅降级为占位卡，不影响条目播放；未开开关时不扫描也不清理视频行。
 - 外部打开：依赖系统默认关联程序。
 
 ## 6. 维护要求

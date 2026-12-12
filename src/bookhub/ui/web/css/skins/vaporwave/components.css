@@ -775,3 +775,32 @@ body[data-theme="night"] .path-add-btn:hover {
     transform: none;
   }
 }
+
+/* Experimental comic video scan (16:9 cards) */
+.video-frame {
+  background: linear-gradient(150deg, #1b0f33, #2b1a4c);
+  border: 1px solid var(--line-dark);
+  box-shadow: var(--shadow-soft);
+}
+.video-card:hover .video-frame { box-shadow: var(--shadow); }
+.video-card.selected .video-frame { outline-color: var(--accent); }
+.video-frame.placeholder { color: var(--accent-2); background: var(--card-bg-soft); }
+.video-frame.placeholder .ph-text { color: var(--muted); }
+.video-frame.placeholder.failed { color: var(--vw-danger); background: linear-gradient(150deg, #2a1030, #401a3a); }
+.video-badge {
+  color: #062028; background: var(--accent-2);
+  font-family: var(--font-mono);
+}
+.video-duration {
+  color: #fff; background: rgba(10, 6, 20, 0.74);
+  font-family: var(--font-mono);
+}
+.video-play span {
+  color: #fff; background: rgba(10, 6, 20, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.34);
+}
+.video-title { color: var(--ink); }
+.video-meta { color: var(--muted); font-family: var(--font-mono); font-size: 10.5px; }
+.experimental-card { background: var(--card-bg-soft); border-color: var(--line); }
+.experimental-card.disabled { opacity: 0.5; }
+.experimental-soon-badge { font-family: var(--font-mono); text-transform: uppercase; letter-spacing: 0.06em; }

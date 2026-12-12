@@ -629,3 +629,18 @@ body[data-theme="night"] .path-add-btn:hover {
   .nav-btn { min-height: 46px; font-size: 17px; }
   .subtitle { font-size: 14px; }
 }
+
+/* Experimental comic video scan (16:9 cards) */
+.video-frame {
+  background: #e8eef5; border: 1px solid rgba(255, 255, 255, 0.6);
+  box-shadow: 0 8px 18px rgba(65, 84, 107, 0.14);
+}
+.video-card:hover .video-frame { box-shadow: 0 18px 34px rgba(48, 66, 90, 0.24); }
+.video-frame.placeholder { background: linear-gradient(150deg, rgba(120, 150, 185, 0.24), rgba(120, 150, 185, 0.06)); color: var(--muted); }
+.video-frame.placeholder.failed { background: linear-gradient(150deg, rgba(188, 69, 69, 0.16), rgba(188, 69, 69, 0.05)); color: var(--danger); }
+.video-badge { color: #fff; background: #3977c2; }
+.video-duration { color: #fff; background: rgba(22, 32, 44, 0.78); }
+.video-play span { color: #fff; background: rgba(22, 32, 44, 0.56); border: 1px solid rgba(255, 255, 255, 0.4); }
+.video-title { color: var(--ink); }
+.video-meta { color: var(--muted); }
+.experimental-card { background: rgba(255, 255, 255, 0.32); }

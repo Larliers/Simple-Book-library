@@ -278,3 +278,33 @@
   "notes": "十三个固定动作；原八项默认留空，新增聚焦/清空搜索与三类主页导航提供默认键位，旧绑定优先且明确清除会持久化；退出/进入最近系列分属两个动作，三类合集页会话内独立记忆；侧键经 JS/Qt 子控件/Windows XButton 与 APPCOMMAND 归一为 MouseBack/MouseForward；系统保留键、编辑控件、模态框与 Text Rules 受保护，只有搜索框自身允许搜索动作"
 }
 ```
+
+### comic_video_scan
+```json
+{
+  "module_name": "comic_video_scan",
+  "owner_agent": "indexer-agent + thumbnail-agent + ui-agent",
+  "status": "active",
+  "purpose": "实验性拓展：把漫画根目录内的视频文件识别为独立条目，提供首帧封面并在漫画页以视频分段陈列",
+  "input": ["comic roots", "comic video extensions", "comic_video_scan_enabled", "video file size/mtime", "QtMultimedia decode result"],
+  "output": ["comics rows with media_kind=video", "first-frame WebP cache", "duration_ms/media_width/media_height", "comic_video_* scan counters", "videoItems page payload"],
+  "upstream": ["comic_folder_scanner", "LibraryRepository", "ThumbnailTaskWorker"],
+  "downstream": ["comic_sidebar_binding", "collection_membership", "external_open_action", "sidebar_catalog_count"],
+  "notes": "默认关闭；开关关闭时扫描跳过视频且缺失清理冻结视频行（不删数据），漫画页不渲染分段按钮；每视频一行，标题取 stem、同根重名补父目录名且重扫稳定；不与目录/CBZ 行互判同名冲突；首帧由后台缩略图任务用 PySide6 自带 QtMultimedia 串行提取（单条 4s 超时），失败仅降级占位卡；视频可加入漫画合集，合集详情保持混排网格"
+}
+```
+
+### video_frame
+```json
+{
+  "module_name": "video_frame",
+  "owner_agent": "thumbnail-agent",
+  "status": "active",
+  "purpose": "为视频条目提取首帧并压成 WebP 缓存，同时回传时长与源分辨率",
+  "input": ["video_path", "output_path", "timeout_ms", "max_edge", "quality"],
+  "output": ["VideoFrameResult(ok, thumbnail_uri, duration_ms, width, height, reason)"],
+  "upstream": ["ThumbnailTaskWorker"],
+  "downstream": ["comic_video_scan", "LibraryRepository.update_comic_video_metadata"],
+  "notes": "QMediaPlayer + QVideoSink + 局部 QEventLoop + QTimer；无 Qt 应用/源缺失/损坏/不支持编码一律 ok=False 不抛异常；长边限 1280；WebP 写出不可用时回退 PNG；不新增运行时依赖"
+}
+```

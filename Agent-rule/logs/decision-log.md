@@ -704,3 +704,39 @@
   ]
 }
 ```
+
+### decision-20261212-001 · 漫画视频识别作为实验性拓展
+
+```json
+{
+  "decision_id": "decision-20261212-001",
+  "date": "2026-12-12",
+  "topic": "漫画目录内的视频如何入库、取封面与陈列",
+  "options": [
+    "A: comics 表加 media_kind，每个视频文件一行，复用既有资源链路",
+    "B: 视频仅作为漫画目录附件，不独立成条",
+    "C: 一个视频文件夹聚合成一条（双击打开文件夹）"
+  ],
+  "decision": "选择 A；视频段落在漫画页顶栏以分段按钮切换，首帧由后台缩略图任务用 QtMultimedia 提取为 WebP",
+  "rationale": [
+    "复用 comics 表的搜索/排序/标签/合集/详情/双击打开，避免另建一套资源链路",
+    "每文件一行让重复文件名（01.mp4）在同根内用父目录名消歧，仍可精确定位",
+    "PySide6 自带 ffmpegmediaplugin，取首帧零新增运行时依赖，也无需用户安装 ffmpeg",
+    "扫描阶段不取帧，避免单个坏文件拖慢整次扫描；后台补帧失败只降级占位卡",
+    "实验开关关闭时扫描跳过视频且缺失清理冻结视频行，避免用户关掉实验后丢数据"
+  ],
+  "impact": [
+    "comics 新增 media_kind/duration_ms/media_width/media_height；旧库自动迁移，.cbz 行回填 cbz",
+    "新增设置 comic_video_scan_enabled（默认关）与 comic_video_sort_order（默认 folder_name_asc）",
+    "漫画页 payload 拆 items / videoItems + comicCount/videoCount；count_catalog 增 videos",
+    "设置侧栏新增「实验性拓展」页；漫画页顶栏新增分段按钮（仅开关开启时出现）",
+    "视频可加入漫画合集，合集详情保持 3:4 混排网格",
+    "新增 src/bookhub/library/video_frame.py 与四组测试（扫描/取帧降级/Node 分段/WebEngine 视觉）"
+  ],
+  "followups": [
+    "CBZ 包内视频与内嵌字幕提取仍为「即将推出」占位",
+    "若后续接入 libmpv/ffmpeg 外部依赖，可在 video_frame 内替换后端而不改调用方"
+  ],
+  "rollback": "关闭设置开关即冻结并隐藏视频；无破坏性迁移（仅加列），旧版本读库不受影响"
+}
+```

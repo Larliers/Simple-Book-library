@@ -52,6 +52,7 @@ class ScanWorker(QThread):
         comic_title_conflict_policy: str = COMIC_TITLE_CONFLICT_SKIP_INCOMING,
         text_encoding_preference: str = TEXT_ENCODING_SIMPLIFIED,
         preview_dir: str | Path | None = None,
+        comic_video_scan_enabled: bool | None = None,
     ) -> None:
         super().__init__()
         self._db_path = Path(db_path)
@@ -81,6 +82,8 @@ class ScanWorker(QThread):
         )
         self._trigger = trigger
         self._scope = str(scope or "all").strip().lower()
+        # ``None`` means "read from the repository", which keeps older callers working.
+        self._comic_video_scan_enabled = comic_video_scan_enabled
 
     def run(self) -> None:
         try:
@@ -119,6 +122,11 @@ class ScanWorker(QThread):
                     str(item.get("path") or ""): item.get("scan_strategy")
                     for item in repository.list_comic_roots_with_strategy()
                 }
+                video_scan_enabled = (
+                    repository.get_comic_video_scan_enabled()
+                    if self._comic_video_scan_enabled is None
+                    else bool(self._comic_video_scan_enabled)
+                )
                 comic_request = ComicScanRequest(
                     roots=[
                         ComicScanRoot(path=path, scan_strategy=comic_root_items.get(path))
@@ -129,6 +137,7 @@ class ScanWorker(QThread):
                     title_conflict_policy=self._comic_title_conflict_policy,
                     encoding_preference=self._text_encoding_preference,
                     scan_strategy=repository.get_comic_scan_strategy(),
+                    include_videos=video_scan_enabled,
                 )
                 comic_result = scan_comic_roots(repository, comic_request, progress_cb=progress_cb)
             else:

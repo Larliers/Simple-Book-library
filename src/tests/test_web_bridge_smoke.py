@@ -153,7 +153,7 @@ class WebBridgeSmokeTests(unittest.TestCase):
     def test_catalog_counts_follow_homepage_totals(self) -> None:
         bridge = self._make_bridge()
         empty = json.loads(bridge.getBootstrap())
-        self.assertEqual(empty["catalogCounts"], {"books": 0, "novels": 0, "comics": 0})
+        self.assertEqual(empty["catalogCounts"], {"books": 0, "novels": 0, "comics": 0, "videos": 0})
         self.assertIn("{books}", empty["strings"]["sidebar.catalog_count"])
         self.assertIn("{novels}", empty["strings"]["sidebar.catalog_count"])
         self.assertIn("{comics}", empty["strings"]["sidebar.catalog_count"])
@@ -218,7 +218,7 @@ class WebBridgeSmokeTests(unittest.TestCase):
             conn.execute("UPDATE comics SET is_missing = 1 WHERE resource_id = 'count-missing-comic'")
         bridge.reload_data()
 
-        expected = {"books": 1, "novels": 1, "comics": 1}
+        expected = {"books": 1, "novels": 1, "comics": 1, "videos": 0}
         self.assertEqual(bridge._repo.count_catalog(), expected)
         self.assertEqual(len(bridge._page_resources(PAGE_LIBRARY)["items"]), 1)
         self.assertEqual(len(bridge._page_resources(PAGE_TEXT)["items"]), 1)
@@ -233,6 +233,63 @@ class WebBridgeSmokeTests(unittest.TestCase):
         self.assertTrue(payloads[0]["partial"])
         self.assertEqual(payloads[1]["catalogCounts"], expected)
         self.assertNotIn("partial", payloads[1])
+
+    def test_comic_page_splits_video_rows_from_manga(self) -> None:
+        """Videos live in ``comics`` but are served through ``videoItems`` only."""
+        bridge = self._make_bridge()
+        video_path = Path(tempfile.mkdtemp(prefix="bookhub_video_")) / "clip.mp4"
+        video_path.write_bytes(b"\x00" * 32)
+        bridge._repo.upsert_comic({
+            "resource_id": "video-clip",
+            "path": str(video_path),
+            "title": "clip",
+            "comic_root": str(video_path.parent),
+            "media_kind": "video",
+            "duration_ms": 754_000,
+            "media_width": 1920,
+            "media_height": 1080,
+        })
+        bridge._repo.upsert_comic({
+            "resource_id": "folder-comic",
+            "path": r"C:\comics\push",
+            "title": "Push",
+            "media_kind": "image_folder",
+            "image_count": 3,
+        })
+        bridge.reload_data()
+
+        payload = bridge._page_resources(PAGE_COMIC)
+        self.assertEqual([item["id"] for item in payload["items"]], ["folder-comic"])
+        self.assertEqual([item["id"] for item in payload["videoItems"]], ["video-clip"])
+        self.assertEqual(payload["videoCount"], 1)
+        self.assertEqual(payload["comicCount"], 1)
+        self.assertEqual(payload["videoSort"], "folder_name_asc")
+
+        video = payload["videoItems"][0]
+        self.assertEqual(video["mediaKind"], "video")
+        self.assertEqual(video["type"], "comic_video")
+        self.assertEqual(video["durationMs"], 754_000)
+        self.assertEqual(video["mediaWidth"], 1920)
+        self.assertIn("12:34", video["meta"], "video meta shows the runtime, not an image count")
+
+        folder = payload["items"][0]
+        self.assertEqual(folder["mediaKind"], "image_folder")
+        self.assertIn("3", folder["meta"], "folder rows keep the image count meta")
+
+        # Videos can join comic collections; the mixed grid is served through ``items``.
+        collection_id = bridge.createCollection(PAGE_COMIC_COLLECTIONS, "Video Shelf")
+        self.assertGreater(collection_id, 0)
+        bridge.setCollectionMembership("video-clip", collection_id, True)
+        bridge.openCollection(PAGE_COMIC_COLLECTIONS, collection_id)
+        detail_payload = bridge._page_resources(PAGE_COMIC_COLLECTIONS)
+        self.assertEqual([item["id"] for item in detail_payload["items"]], ["video-clip"])
+        self.assertEqual(detail_payload["videoItems"], [], "collection detail keeps one mixed grid")
+
+        # Double-click must open the video file, never the cached first-frame image.
+        opened: list[str] = []
+        with patch.object(bridge, "_open_external", side_effect=opened.append):
+            bridge.openResource(PAGE_COMIC, "video-clip")
+        self.assertEqual(opened, [str(video_path)])
 
     def test_text_novel_main_page_exposes_saved_series(self) -> None:
         bridge = self._make_bridge()
@@ -1894,6 +1951,20 @@ class SettingsUiStructureTests(unittest.TestCase):
         )
         self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
         self.assertIn("UI_SKIN_HOT_SWAP_BEHAVIOR_OK", completed.stdout)
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js is not available")
+    def test_comic_video_segment_frontend_behavior(self) -> None:
+        script = PROJECT_ROOT / "src" / "tests" / "js" / "test_comic_video_segment.js"
+        app_js = PROJECT_ROOT / "src" / "bookhub" / "ui" / "web" / "js" / "app.js"
+        completed = subprocess.run(
+            [shutil.which("node") or "node", str(script), str(app_js)],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        self.assertIn("COMIC_VIDEO_SEGMENT_OK", completed.stdout)
 
     def test_batch_quick_add_strings_and_both_skins_are_wired(self) -> None:
         strings = (PROJECT_ROOT / "src" / "bookhub" / "ui" / "web_bridge.py").read_text(encoding="utf-8")

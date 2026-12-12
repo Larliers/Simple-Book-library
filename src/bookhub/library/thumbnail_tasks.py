@@ -9,11 +9,17 @@ from PIL import Image
 from bookhub.library.media_sanitizer import sanitize_image_for_ui
 from bookhub.library.formats.registry import get_library_format_handler
 from bookhub.library.metadata import regenerate_thumbnail_for_record
-from bookhub.library.models import IMAGE_FOLDER_BOOK_EXTENSION, ThumbnailTaskResult
+from bookhub.library.models import (
+    COMIC_MEDIA_KIND_VIDEO,
+    COMIC_VIDEO_EXTENSIONS,
+    IMAGE_FOLDER_BOOK_EXTENSION,
+    ThumbnailTaskResult,
+)
 from bookhub.library.formats.cbz import prepare_cbz_for_external_viewer, read_cbz_cover_bytes
 from bookhub.library.preview_cache_migrate import safe_unlink_under_preview
 from bookhub.library.preview_paths import build_preview_path, is_preview_variant_uri, uri_to_path
 from bookhub.library.repository import LibraryRepository
+from bookhub.library.video_frame import extract_video_frame
 from bookhub.library.text_cover import (
     find_text_cover,
     generate_text_cover_thumbnail,
@@ -50,9 +56,12 @@ def _materialize_comic_cover_file(preview_dir: Path, record: dict[str, object]) 
 
 
 def resolve_comic_open_path(preview_dir: Path, record: dict[str, object]) -> Path | None:
-    """Return a local image path suitable for external open (folder comic or CBZ)."""
-    cover_key = str(record.get("cover_image_path") or "")
+    """Return a local path suitable for external open (folder comic, CBZ, or video)."""
     comic_path = Path(str(record.get("path") or ""))
+    if comic_path.suffix.lower() in COMIC_VIDEO_EXTENSIONS:
+        # Videos are played directly; opening the stored WebP would show a still.
+        return comic_path if comic_path.is_file() else None
+    cover_key = str(record.get("cover_image_path") or "")
     if comic_path.suffix.lower() == ".cbz":
         return prepare_cbz_for_external_viewer(comic_path, preview_dir)
     source = Path(cover_key)
@@ -323,6 +332,36 @@ def cleanup_comic_thumbnails(
         if progress_cb is not None:
             progress_cb(index, result.total, source_path)
         thumb_file = uri_to_path(record.get("thumbnail_path"))
+        if str(record.get("media_kind") or "") == COMIC_MEDIA_KIND_VIDEO:
+            # Video rows key their frame cache on the video path, not a cover image.
+            candidates = (
+                thumb_file,
+                build_preview_path(
+                    preview_root=repository.preview_dir,
+                    resource_type="comic",
+                    variant="compressed",
+                    source_key=source_path,
+                    extension=".webp",
+                ),
+                build_preview_path(
+                    preview_root=repository.preview_dir,
+                    resource_type="comic",
+                    variant="compressed",
+                    source_key=source_path,
+                    extension=".png",
+                ),
+            )
+            try:
+                for candidate in candidates:
+                    if candidate is None:
+                        continue
+                    # Frame caches never live outside preview_dir; a miss is not an error.
+                    safe_unlink_under_preview(candidate, repository.preview_dir)
+                result.succeeded += 1
+            except OSError as exc:
+                result.failed += 1
+                result.errors.append(f"Delete failed: {thumb_file} -> {exc}")
+            continue
         cover_source = Path(str(record.get("cover_image_path") or ""))
         original_file = build_preview_path(
             preview_root=repository.preview_dir,
@@ -376,15 +415,74 @@ def regenerate_comic_thumbnails(
     if result.total <= 0:
         return result
 
+    video_records = [r for r in selected if str(r.get("media_kind") or "") == COMIC_MEDIA_KIND_VIDEO]
+    image_records = [r for r in selected if str(r.get("media_kind") or "") != COMIC_MEDIA_KIND_VIDEO]
+    completed = 0
+
+    # Videos decode through QtMultimedia on this thread: one QMediaPlayer per file with a
+    # local event loop, so serial execution keeps memory bounded and avoids plugin races.
+    for record in video_records:
+        completed += 1
+        comic_id = int(record["id"])
+        video_path = str(record.get("path") or "")
+        if progress_cb is not None:
+            progress_cb(completed, result.total, video_path)
+        try:
+            payload = render_video_first_frame(repository.preview_dir, dict(record))
+        except Exception as exc:  # noqa: BLE001
+            result.failed += 1
+            result.errors.append(f"Video first frame failed: {video_path} -> {exc}")
+            continue
+
+        duration_ms = int(payload.get("duration_ms") or 0)
+        media_width = int(payload.get("media_width") or 0)
+        media_height = int(payload.get("media_height") or 0)
+        fingerprint = str(payload.get("cover_fingerprint") or "")
+        status = str(payload.get("status") or "failed")
+        if status == "ok":
+            repository.update_comic_video_metadata(
+                comic_id,
+                duration_ms=duration_ms,
+                media_width=media_width,
+                media_height=media_height,
+                thumbnail_path=str(payload.get("thumbnail_uri") or "") or None,
+                cover_fingerprint=fingerprint or None,
+                touch_thumbnail=True,
+            )
+            result.succeeded += 1
+            continue
+        if status == "skipped":
+            # Source disappeared between scan and thumbnail task; keep the row untouched.
+            repository.update_comic_thumbnail_path(comic_id, None)
+            result.skipped += 1
+            continue
+        # Failed decode: still store whatever duration/resolution the backend reported so
+        # the detail panel can show "时长" even without a cover image.
+        repository.update_comic_video_metadata(
+            comic_id,
+            duration_ms=duration_ms or None,
+            media_width=media_width or None,
+            media_height=media_height or None,
+            thumbnail_path=None,
+            cover_fingerprint=fingerprint or None,
+            touch_thumbnail=True,
+        )
+        result.failed += 1
+        result.errors.append(
+            f"Video first frame failed: {video_path} -> {payload.get('error') or 'unknown error'}"
+        )
+
+    if not image_records:
+        return result
+
     worker_count = _normalize_worker_count(workers)
     futures = {}
     executor = ThreadPoolExecutor(max_workers=worker_count)
     try:
-        for record in selected:
+        for record in image_records:
             future = executor.submit(_render_comic_thumbnail, repository.preview_dir, record)
             futures[future] = record
 
-        completed = 0
         for future in as_completed(futures):
             record = futures[future]
             completed += 1
@@ -451,6 +549,8 @@ def _should_regenerate_comic_record(
     only_missing: bool,
     preview_dir: Path | None = None,
 ) -> bool:
+    if str(record.get("media_kind") or "") == COMIC_MEDIA_KIND_VIDEO:
+        return _should_regenerate_video_record(record, only_missing=only_missing)
     cover_key = str(record.get("cover_image_path") or "")
     comic_path = Path(str(record.get("path") or ""))
     is_cbz = comic_path.suffix.lower() == ".cbz" and "::" in cover_key
@@ -495,6 +595,70 @@ def _should_regenerate_comic_record(
     if not stored_fingerprint or stored_fingerprint != current_fingerprint:
         return True
     return False
+
+
+def _should_regenerate_video_record(record: dict[str, object], *, only_missing: bool) -> bool:
+    """Video rows need a frame when the file changed or the stored WebP vanished."""
+    video_path = Path(str(record.get("path") or ""))
+    if not video_path.exists() or not video_path.is_file():
+        return True
+    if not only_missing:
+        return True
+    thumbnail_uri = str(record.get("thumbnail_path") or "")
+    if not thumbnail_uri:
+        return True
+    if is_preview_variant_uri(thumbnail_uri, resource_type="comic", variant="original"):
+        return True
+    thumb_path = uri_to_path(thumbnail_uri)
+    if thumb_path is None or not thumb_path.exists() or not thumb_path.is_file():
+        return True
+    stored_fingerprint = str(record.get("cover_fingerprint") or "")
+    if stored_fingerprint.startswith("manual:"):
+        return False
+    try:
+        current_fingerprint = _cover_fingerprint(video_path)
+    except OSError:
+        return True
+    if not stored_fingerprint or stored_fingerprint != current_fingerprint:
+        return True
+    return False
+
+
+def render_video_first_frame(preview_dir: Path, record: dict[str, object]) -> dict[str, object]:
+    """Extract frame 0 for one video row and report the facts to persist."""
+    video_path = Path(str(record.get("path") or ""))
+    if not video_path.exists() or not video_path.is_file():
+        return {"status": "skipped", "reason": "source missing"}
+    output_path = build_preview_path(
+        preview_root=preview_dir,
+        resource_type="comic",
+        variant="compressed",
+        source_key=str(video_path),
+        extension=".webp",
+    )
+    frame = extract_video_frame(video_path, output_path)
+    try:
+        fingerprint = _cover_fingerprint(video_path)
+    except OSError:
+        fingerprint = ""
+    if not frame.ok:
+        # Duration/resolution may still be known; the caller stores them anyway.
+        return {
+            "status": "failed",
+            "error": frame.reason or "first frame unavailable",
+            "duration_ms": int(frame.duration_ms or 0),
+            "media_width": int(frame.width or 0),
+            "media_height": int(frame.height or 0),
+            "cover_fingerprint": fingerprint,
+        }
+    return {
+        "status": "ok",
+        "thumbnail_uri": str(frame.thumbnail_uri or ""),
+        "duration_ms": int(frame.duration_ms or 0),
+        "media_width": int(frame.width or 0),
+        "media_height": int(frame.height or 0),
+        "cover_fingerprint": fingerprint,
+    }
 
 
 def _render_comic_thumbnail(preview_dir: Path, record: dict[str, object]) -> dict[str, str]:

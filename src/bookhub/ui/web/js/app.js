@@ -22,6 +22,8 @@ const State = {
   renderTimer: null,
   scrollPos: {},
   comicPageNum: { comic: 1, comic_collections: 1 },
+  /* Experimental video segment: which segment each comic page shows ("comic" | "video"). */
+  comicSegment: { comic: "comic", comic_collections: "comic" },
   recommendations: null,
   recommendationsLoading: false,
   recommendationRequestId: 0,
@@ -784,14 +786,26 @@ function renderCatalogCount(counts) {
   const node = $("brandCatalog");
   if (!node) return;
   const current = State.catalogCounts || {};
-  node.textContent = fmt(
-    t("sidebar.catalog_count", "Collected {books} books, {novels} plain-text novels, {comics} comics"),
-    {
-      books: Number(current.books || 0),
-      novels: Number(current.novels || 0),
-      comics: Number(current.comics || 0),
-    }
-  );
+  const videos = Number(current.videos || 0);
+  const params = {
+    books: Number(current.books || 0),
+    novels: Number(current.novels || 0),
+    comics: Number(current.comics || 0),
+    videos,
+  };
+  // The video clause only appears once the experimental scan has indexed something.
+  node.textContent = videos > 0
+    ? fmt(
+      t(
+        "sidebar.catalog_count_with_videos",
+        "Collected {books} books, {novels} plain-text novels, {comics} comics, {videos} videos"
+      ),
+      params
+    )
+    : fmt(
+      t("sidebar.catalog_count", "Collected {books} books, {novels} plain-text novels, {comics} comics"),
+      params
+    );
 }
 
 function applyFont() {
@@ -912,6 +926,11 @@ function pageItemCount(data) {
     return (data.columns || []).reduce((total, column) => total + (column.items || []).length, 0);
   }
   if (data && data.mode === "tag_index") return Number(data.tagCount || 0);
+  if (data && data.mode === "comic" && !isComicCollectionDetail(data)) {
+    return currentComicSegment(State.currentPage) === "video"
+      ? Number(data.videoCount || (data.videoItems || []).length)
+      : Number(data.comicCount ?? (data.items || []).length);
+  }
   return (data.items || []).length;
 }
 
@@ -925,10 +944,20 @@ function renderPage(expectedGen) {
     ? data.tag
     : ((data.mode === "collection_detail" && data.collectionName) ? data.collectionName : (titleItem ? titleItem.label : page));
   const count = pageItemCount(data);
-  $("pageSubtitle").textContent = fmt(
-    t(data.mode === "tag_index" ? "tags.count" : "page.count", data.mode === "tag_index" ? "{count} tags" : "{count} items"),
-    { count }
-  );
+  const comicVideoCount = (data && data.mode === "comic" && !isComicCollectionDetail(data))
+    ? Number(data.videoCount || 0)
+    : 0;
+  if (comicVideoCount > 0 && comicVideoScanEnabled()) {
+    $("pageSubtitle").textContent = fmt(
+      t("page.count.with_videos", "{count} items · {videos} videos"),
+      { count: Number(data.comicCount ?? (data.items || []).length), videos: comicVideoCount }
+    );
+  } else {
+    $("pageSubtitle").textContent = fmt(
+      t(data.mode === "tag_index" ? "tags.count" : "page.count", data.mode === "tag_index" ? "{count} tags" : "{count} items"),
+      { count }
+    );
+  }
 
   renderPageTools(page, data);
 
@@ -1053,9 +1082,41 @@ function renderPageTools(page, data) {
     return;
   }
   if (page === "comic" || isComicCollectionDetail(data)) {
+    const inCollectionDetail = isComicCollectionDetail(data);
+    const switchOn = comicVideoScanEnabled();
+    const videoSegment = !inCollectionDetail && switchOn && currentComicSegment(page) === "video";
+    if (!inCollectionDetail && switchOn) {
+      // Segment switch sits left of the sort control, matching the approved prototype.
+      const segment = elem("div", "segmented comic-segment");
+      segment.setAttribute("role", "tablist");
+      segment.setAttribute("aria-label", t("comic.segment.comic", "Comics"));
+      [
+        ["comic", "comic.segment.comic_count", "Comics {count}", Number(data.comicCount ?? ((data.items || []).length))],
+        ["video", "comic.segment.video_count", "Videos {count}", Number(data.videoCount || 0)],
+      ].forEach(([value, key, fallback, count]) => {
+        const btn = elem("button", value === currentComicSegment(page) ? "active" : null, fmt(t(key, fallback), { count }));
+        btn.type = "button";
+        btn.dataset.segment = value;
+        btn.setAttribute("role", "tab");
+        btn.setAttribute("aria-selected", value === currentComicSegment(page) ? "true" : "false");
+        btn.addEventListener("click", () => {
+          if (currentComicSegment(page) === value) return;
+          State.comicSegment[page] = value;
+          State.comicPageNum[page] = 1;
+          State._comicPage = 1;
+          resetResourceSelectionScope();
+          renderDetailEmpty();
+          clearPageScroll(page);
+          scheduleRenderPage();
+        });
+        segment.appendChild(btn);
+      });
+      tools.appendChild(segment);
+    }
     const wrap = elem("div", "page-sort");
     wrap.appendChild(elem("span", "small-note", t("comic.sort.label", "Sort")));
     const sel = elem("select", "sort-select");
+    const activeSort = videoSegment ? (data.videoSort || "folder_name_asc") : (data.sort || "folder_mtime_desc");
     [
       ["folder_mtime_desc", "comic.sort.folder_mtime_desc", "Folder Date: Newest First"],
       ["folder_mtime_asc", "comic.sort.folder_mtime_asc", "Folder Date: Oldest First"],
@@ -1064,16 +1125,19 @@ function renderPageTools(page, data) {
     ].forEach(([value, key, fb]) => {
       const opt = elem("option", null, t(key, fb));
       opt.value = value;
-      if ((data.sort || "folder_mtime_desc") === value) opt.selected = true;
+      if (activeSort === value) opt.selected = true;
       sel.appendChild(opt);
     });
     sel.addEventListener("change", () => {
       resetResourceSelectionScope();
       renderDetailEmpty();
-      State.bridge.setPageSort(page, sel.value, (json) => {
+      const onResult = (json) => {
         const d = safeParse(json);
         if (d) { State.pages[page] = d; State.comicPageNum[page] = 1; State._comicPage = 1; clearPageScroll(page); scheduleRenderPage(); }
-      });
+      };
+      // The video segment keeps its own order so filenames are not reshuffled by folder dates.
+      if (videoSegment) State.bridge.setComicVideoSort(sel.value, onResult);
+      else State.bridge.setPageSort(page, sel.value, onResult);
     });
     wrap.appendChild(sel);
     tools.appendChild(wrap);
@@ -1567,10 +1631,11 @@ function attachVirtualWindow(area, gen, page, syncFn) {
   };
 }
 
-function mountVirtualCoverGrid(area, items, page, withMeta, gen, buildCard) {
+function mountVirtualCoverGrid(area, items, page, withMeta, gen, buildCard, metricsFn, gridClass) {
   const topSpacer = elem("div", "virt-spacer-top");
-  const grid = elem("div", withMeta ? "cover-grid with-meta" : "cover-grid");
+  const grid = elem("div", gridClass || (withMeta ? "cover-grid with-meta" : "cover-grid"));
   const bottomSpacer = elem("div", "virt-spacer-bottom");
+  const measure = typeof metricsFn === "function" ? metricsFn : measureCoverGridMetrics;
   area.appendChild(topSpacer);
   area.appendChild(grid);
   area.appendChild(bottomSpacer);
@@ -1578,7 +1643,7 @@ function mountVirtualCoverGrid(area, items, page, withMeta, gen, buildCard) {
 
   const sync = () => {
     if (gen != null && gen !== State.renderGen) return;
-    const metrics = measureCoverGridMetrics(contentInnerWidth(area), withMeta);
+    const metrics = measure(contentInnerWidth(area), withMeta);
     grid.style.gridTemplateColumns = metrics.capped
       ? `repeat(${metrics.cols}, ${metrics.cardWidth}px)`
       : `repeat(${metrics.cols}, minmax(0, 1fr))`;
@@ -1764,10 +1829,16 @@ function renderCollections(area, items) {
 }
 
 function renderComic(area, data, gen) {
-  let items = data.items || [];
-  const isPagination = data.viewMode === "pagination";
-  let pageSize = data.pageSize || 48;
   const pageKey = State.currentPage;
+  const inCollectionDetail = Boolean(data.collectionId) || isComicCollectionDetail(data);
+  const showVideos = !inCollectionDetail && comicVideoScanEnabled() && currentComicSegment(pageKey) === "video";
+  let items = showVideos ? (data.videoItems || []) : (data.items || []);
+  if (showVideos) {
+    renderComicVideos(area, items, gen);
+    return;
+  }
+  const isPagination = data.viewMode === "pagination";
+  const pageSize = data.pageSize || 48;
   if (!State.comicPageNum[pageKey]) State.comicPageNum[pageKey] = 1;
   State._comicPage = State.comicPageNum[pageKey];
   let totalPages = 1;
@@ -1806,6 +1877,117 @@ function renderComic(area, data, gen) {
     bar.appendChild(prev); bar.appendChild(label); bar.appendChild(next);
     area.appendChild(bar);
   }
+}
+
+/* ---------- experimental video segment ---------- */
+function comicVideoScanEnabled() {
+  return Boolean(State.settings && State.settings.comicVideoScanEnabled);
+}
+
+function currentComicSegment(page) {
+  const value = State.comicSegment && State.comicSegment[page];
+  return value === "video" ? "video" : "comic";
+}
+
+function formatDuration(ms) {
+  const total = Math.floor((Number(ms) || 0) / 1000);
+  if (total <= 0) return "--:--";
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const pad = (n) => String(n).padStart(2, "0");
+  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+}
+
+function resolutionLabel(item) {
+  const w = Number(item.mediaWidth || 0);
+  const h = Number(item.mediaHeight || 0);
+  return w > 0 && h > 0 ? `${w} × ${h}` : "";
+}
+
+// 16:9 cards: narrower than covers, so the column count differs from the cover grid.
+const VIDEO_CARD_MIN_WIDTH = 200;
+const VIDEO_CARD_MAX_WIDTH = 380;
+
+function measureVideoGridMetrics(areaWidth) {
+  const gap = getCardSpacing();
+  const maxCard = Math.max(VIDEO_CARD_MIN_WIDTH, VIDEO_CARD_MAX_WIDTH);
+  const maxFit = Math.max(1, Math.floor((areaWidth + gap) / (VIDEO_CARD_MIN_WIDTH + gap)) || 1);
+  const wanted = Math.ceil((areaWidth + gap) / (maxCard + gap)) || 1;
+  const cols = Math.max(1, Math.min(wanted, maxFit));
+  let cardWidth = (areaWidth - (cols - 1) * gap) / cols;
+  const capped = cardWidth > maxCard;
+  if (capped) cardWidth = maxCard;
+  const frameHeight = Math.round(cardWidth * 9 / 16);
+  // Title + meta line under the frame.
+  const rowHeight = frameHeight + gap + 46;
+  return { cols, cardWidth, frameHeight, rowHeight, gap, capped };
+}
+
+function buildVideoFrame(item) {
+  const frame = elem("div", "video-frame");
+  const cover = String(item.cover || "");
+  if (cover) {
+    const img = elem("img");
+    img.loading = "lazy";
+    img.alt = item.title || "";
+    img.src = cover;
+    let triedFallback = false;
+    img.onerror = () => {
+      if (item.coverFallback && !triedFallback) {
+        triedFallback = true;
+        img.src = item.coverFallback;
+        return;
+      }
+      frame.classList.add("placeholder", "failed");
+      img.remove();
+      frame.appendChild(elem("span", "ph-icon", "⚠"));
+      frame.appendChild(elem("span", "ph-text", t("comic.video.frame_failed", "First frame unavailable")));
+    };
+    frame.appendChild(img);
+  } else {
+    frame.classList.add("placeholder");
+    frame.appendChild(elem("div", "spin"));
+    frame.appendChild(elem("span", "ph-text", t("comic.video.thumbnail_pending", "Generating cover…")));
+  }
+  frame.appendChild(elem("span", "video-badge", "VIDEO"));
+  const durationMs = Number(item.durationMs || 0);
+  if (durationMs > 0) frame.appendChild(elem("span", "video-duration", formatDuration(durationMs)));
+  const play = elem("div", "video-play");
+  play.appendChild(elem("span", null, "▶"));
+  frame.appendChild(play);
+  return frame;
+}
+
+function renderComicVideos(area, items, gen) {
+  if (!items.length) {
+    area.appendChild(buildEmpty(t("comic.video.empty", "No videos in this library yet.")));
+    return;
+  }
+  const page = State.currentPage;
+  prepareResourceSelection(page, currentPageData(), items);
+  area.setAttribute("role", "listbox");
+  area.setAttribute("aria-multiselectable", "true");
+  mountVirtualCoverGrid(area, items, page, true, gen, (item) => {
+    const ref = resourceRefForPage(page, item);
+    const card = elem("article", "video-card");
+    card.setAttribute("role", "option");
+    card.setAttribute("tabindex", "0");
+    card.setAttribute("aria-label", item.title || "");
+    applyResourceSelectionState(card, ref);
+    card.appendChild(buildVideoFrame(item));
+    card.appendChild(elem("div", "video-title", item.title || ""));
+    const resolution = resolutionLabel(item);
+    card.appendChild(elem("div", "video-meta", resolution || (item.path || "")));
+    card.addEventListener("click", (event) => handleResourceSelection(ref, event));
+    card.addEventListener("keydown", (event) => handleResourceSelectionKeydown(ref, event));
+    card.addEventListener("dblclick", () => State.bridge.openResource(page, item.id));
+    card.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      openContextMenu(event, page, item, false);
+    });
+    return card;
+  }, measureVideoGridMetrics, "video-grid with-meta");
 }
 
 function renderTable(area, items, page, pageSort) {
@@ -1987,6 +2169,11 @@ function buildCoverFallback(item, cls) {
 
 function wrapDetailCover(item) {
   const slot = elem("div", "detail-cover-slot");
+  if (String(item.mediaKind || "") === "video") {
+    // 16:9 frame keeps the whole picture visible instead of cropping it like a cover.
+    slot.appendChild(buildVideoFrame(item));
+    return slot;
+  }
   slot.appendChild(buildCover(item, "detail-cover"));
   return slot;
 }
@@ -2107,7 +2294,14 @@ function renderDetail(d, sourcePage) {
   if (d.author) meta.appendChild(buildDetailBlock(t("detail.author", "Author"), d.author));
   if (d.series && actionPage === "text_novel") meta.appendChild(buildDetailBlock(t("detail.series", "Series"), d.series));
   if (d.publisher && d.publisher.toLowerCase() !== "unknown") meta.appendChild(buildDetailBlock(t("detail.publisher", "Publisher"), d.publisher));
-  if (isComic && d.imageCount) meta.appendChild(buildDetailBlock(t("detail.images", "Images"), String(d.imageCount)));
+  const isVideo = String(d.mediaKind || "") === "video";
+  if (isVideo) {
+    meta.appendChild(buildDetailBlock(t("comic.video.duration", "Duration"), formatDuration(d.durationMs)));
+    const res = resolutionLabel(d);
+    if (res) meta.appendChild(buildDetailBlock(t("comic.video.resolution", "Resolution"), res));
+  } else if (isComic && d.imageCount) {
+    meta.appendChild(buildDetailBlock(t("detail.images", "Images"), String(d.imageCount)));
+  }
   if (d.tags && d.tags.length) meta.appendChild(buildDetailBlock(t("detail.tags", "Tags"), d.tags.join("、")));
   if (d.bookCollections && d.bookCollections.length) {
     meta.appendChild(buildDetailBlock(t("detail.collections", "Collections"), d.bookCollections.map((c) => c.name).join("、")));
@@ -2208,7 +2402,9 @@ const SHORTCUT_ACTIONS = {
   open_folder: {
     labelKey: "shortcut.action.open_folder",
     needsResource: true,
-    available: (context) => !isComicActionContext(context),
+    // Comic folders open their cover instead; video rows are real files, so the folder applies.
+    available: (context) => !isComicActionContext(context)
+      || String((context && context.item && context.item.mediaKind) || "") === "video",
     run: (context) => State.bridge.openFolder(context.item.id),
   },
   quick_add: {
@@ -2862,11 +3058,14 @@ function openContextMenu(event, page, item, isCollectionDetail) {
     collectionId: isCollectionDetail ? currentPageData().collectionId : null,
     batchRefs,
   };
+  const isVideoItem = String((item && item.mediaKind) || "") === "video";
   menuAction(
-    isComic ? t("menu.open_cover", "Open Cover") : t("menu.open_external", "Open External"),
+    isVideoItem
+      ? t("menu.play_video", "Play Video")
+      : (isComic ? t("menu.open_cover", "Open Cover") : t("menu.open_external", "Open External")),
     () => executeAction("open_resource", context)
   );
-  if (!isComic) {
+  if (!isComic || isVideoItem) {
     menuAction(t("menu.open_folder", "Open Folder"), () => executeAction("open_folder", context));
   }
   menuAction(t("menu.quick_add", "Quick Add Tag / Collection"), () => executeAction("quick_add", context));
@@ -3751,6 +3950,7 @@ const SETTINGS_SECTIONS = [
   ["collection_rules", "settings.nav.collection_rules"],
   ["auto_archive", "settings.nav.auto_archive"],
   ["ignored_tags", "settings.nav.ignored_tags"],
+  ["experimental", "settings.nav.experimental"],
 ];
 
 function renderSettings() {
@@ -3795,6 +3995,7 @@ function renderSettings() {
   else if (section === "collection_rules") renderSettingsCollectionRules(panel);
   else if (section === "auto_archive") renderSettingsAutoArchive(panel);
   else if (section === "ignored_tags") renderSettingsIgnoredTags(panel);
+  else if (section === "experimental") renderSettingsExperimental(panel);
   else renderSettingsErrors(panel);
 }
 
@@ -4354,6 +4555,95 @@ function renderSettingsIgnoredTags(panel) {
     card.appendChild(list);
   }
   panel.appendChild(card);
+}
+
+/* Experimental extensions page: one live switch (comic video scan) plus placeholders
+   that only exist to validate the list layout for future extensions. */
+function renderSettingsExperimental(panel) {
+  const card = settingCard(t("settings.experimental.title", "Experimental Extensions"));
+  card.classList.add("experimental-settings-card");
+  card.appendChild(elem("p", "small-note", t(
+    "settings.experimental.description",
+    "These features are still under evaluation and may change between versions. Everything here is off by default."
+  )));
+
+  const enabled = Boolean(State.settings.comicVideoScanEnabled);
+  const row = elem("div", "experimental-card");
+  const copy = elem("div", "experimental-card-copy");
+  copy.appendChild(elem("h4", null, t("settings.experimental.video_scan", "Recognize videos in comic folders")));
+  copy.appendChild(elem("p", null, t(
+    "settings.experimental.video_scan_hint",
+    "Treat video files inside a comic root as comic entries with their own first-frame cover."
+  )));
+  row.appendChild(copy);
+
+  const switchWrap = elem("label", "switch");
+  const input = elem("input");
+  input.type = "checkbox";
+  input.checked = enabled;
+  input.setAttribute("role", "switch");
+  input.setAttribute("aria-label", t("settings.experimental.video_scan", "Recognize videos in comic folders"));
+  input.addEventListener("change", () => {
+    State.settings.comicVideoScanEnabled = input.checked;
+    State.bridge.setSetting("comicVideoScanEnabled", input.checked ? "true" : "false");
+    // Freeze note is local feedback: the host push may lag behind the toggle.
+    if (freezeNote) freezeNote.classList.toggle("show", !input.checked);
+  });
+  switchWrap.appendChild(input);
+  switchWrap.appendChild(elem("span", "track"));
+  row.appendChild(switchWrap);
+  card.appendChild(row);
+
+  const actions = elem("div", "experimental-actions");
+  const scanNow = elem("button", "primary-btn", t("settings.experimental.scan_now", "Scan comics now"));
+  scanNow.type = "button";
+  scanNow.addEventListener("click", () => State.bridge.startScan("comic"));
+  actions.appendChild(scanNow);
+  actions.appendChild(elem("span", "small-note", t(
+    "settings.experimental.scan_hint",
+    "A comic scan is required before new videos appear."
+  )));
+  card.appendChild(actions);
+
+  const freezeNote = elem("p", "experimental-freeze-note", t(
+    "settings.experimental.freeze_note",
+    "Turned off. Indexed videos stay in the database but are hidden, and comic scans skip video files."
+  ));
+  if (!enabled) freezeNote.classList.add("show");
+  card.appendChild(freezeNote);
+
+  panel.appendChild(card);
+
+  const planned = settingCard(t("settings.experimental.coming_soon", "Coming soon"));
+  planned.classList.add("experimental-settings-card");
+  planned.appendChild(elem("p", "small-note", t(
+    "settings.experimental.coming_soon_hint",
+    "Planned experimental features. Only listed here to validate the layout."
+  )));
+  [
+    ["settings.experimental.coming.cbz_video", "Videos inside CBZ archives",
+     "settings.experimental.coming.cbz_video_hint", "Extract video members from CBZ files and play them from a temporary folder."],
+    ["settings.experimental.coming.subtitles", "Subtitle track extraction",
+     "settings.experimental.coming.subtitles_hint", "Index embedded subtitle tracks as searchable text."],
+  ].forEach(([titleKey, titleFb, hintKey, hintFb]) => {
+    const plannedRow = elem("div", "experimental-card disabled");
+    const plannedCopy = elem("div", "experimental-card-copy");
+    const heading = elem("h4", null, t(titleKey, titleFb));
+    heading.appendChild(elem("span", "experimental-soon-badge", t("settings.experimental.coming_soon", "Coming soon")));
+    plannedCopy.appendChild(heading);
+    plannedCopy.appendChild(elem("p", null, t(hintKey, hintFb)));
+    plannedRow.appendChild(plannedCopy);
+    const plannedSwitch = elem("label", "switch");
+    const plannedInput = elem("input");
+    plannedInput.type = "checkbox";
+    plannedInput.disabled = true;
+    plannedInput.setAttribute("aria-label", t(titleKey, titleFb));
+    plannedSwitch.appendChild(plannedInput);
+    plannedSwitch.appendChild(elem("span", "track"));
+    plannedRow.appendChild(plannedSwitch);
+    planned.appendChild(plannedRow);
+  });
+  panel.appendChild(planned);
 }
 
 function renderSettingsAutoArchive(panel) {

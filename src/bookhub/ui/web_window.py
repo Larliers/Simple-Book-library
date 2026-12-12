@@ -416,6 +416,10 @@ class WebAppWindow(QMainWindow):
             repo.set_comic_placeholder_copy_enabled(self._as_bool(value))
         elif key == "autoGenerateComicThumbs":
             repo.set_auto_generate_comic_thumbnails_after_scan(self._as_bool(value))
+        elif key == "comicVideoScanEnabled":
+            # Experimental: turning it off only hides videos and freezes their rows.
+            repo.set_comic_video_scan_enabled(self._as_bool(value))
+            reload_needed = True
         elif key == "comicThumbnailWorkers":
             repo.set_comic_thumbnail_workers(value)
         if reload_needed:
@@ -668,6 +672,7 @@ class WebAppWindow(QMainWindow):
             trigger="manual_" + scope,
             scope=scope,
             preview_dir=repo.preview_dir,
+            comic_video_scan_enabled=repo.get_comic_video_scan_enabled(),
         )
         worker.scan_completed.connect(self._on_scan_completed)
         worker.scan_failed.connect(self._on_scan_failed)

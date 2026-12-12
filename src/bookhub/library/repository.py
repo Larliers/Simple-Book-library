@@ -23,6 +23,10 @@ from bookhub.library.collection_rules import (
 from bookhub.library.data_paths import DEFAULT_PREVIEW_DIR, resolve_preview_dir
 from bookhub.library.error_logs import append_scan_log
 from bookhub.library.models import (
+    COMIC_MEDIA_KIND_CBZ,
+    COMIC_MEDIA_KIND_IMAGE_FOLDER,
+    COMIC_MEDIA_KIND_VIDEO,
+    COMIC_MEDIA_KINDS,
     COMIC_SCAN_STRATEGIES,
     COMIC_SCAN_STRATEGY_SNAPSHOT,
     COMIC_TITLE_CONFLICT_POLICIES,
@@ -35,6 +39,7 @@ from bookhub.library.models import (
     TEXT_PREVIEW_CHAR_OPTIONS,
     ComicScanStrategy,
     HashStrategy,
+    normalize_comic_media_kind,
 )
 from bookhub.library.preview_paths import ensure_preview_structure
 
@@ -470,6 +475,7 @@ class LibraryRepository:
                     tags_json TEXT NOT NULL DEFAULT '[]',
                     path TEXT NOT NULL UNIQUE,
                     comic_root TEXT,
+                    media_kind TEXT NOT NULL DEFAULT 'image_folder',
                     cover_image_path TEXT,
                     thumbnail_path TEXT,
                     cover_fingerprint TEXT,
@@ -477,6 +483,9 @@ class LibraryRepository:
                     folder_mtime INTEGER NOT NULL DEFAULT 0,
                     folder_modified_at INTEGER NOT NULL DEFAULT 0,
                     image_count INTEGER NOT NULL DEFAULT 0,
+                    duration_ms INTEGER NOT NULL DEFAULT 0,
+                    media_width INTEGER NOT NULL DEFAULT 0,
+                    media_height INTEGER NOT NULL DEFAULT 0,
                     info_text TEXT,
                     is_missing INTEGER NOT NULL DEFAULT 0,
                     missing_reason TEXT,
@@ -543,6 +552,43 @@ class LibraryRepository:
             self._ensure_column(conn, "comics", "folder_size_mtime", "ALTER TABLE comics ADD COLUMN folder_size_mtime TEXT")
             self._ensure_column(conn, "comics", "folder_mtime", "ALTER TABLE comics ADD COLUMN folder_mtime INTEGER")
             self._ensure_column(conn, "comics", "folder_modified_at", "ALTER TABLE comics ADD COLUMN folder_modified_at INTEGER")
+            # Experimental video scan (2026-12): comics also hold per-file video rows.
+            self._ensure_column(
+                conn,
+                "comics",
+                "media_kind",
+                "ALTER TABLE comics ADD COLUMN media_kind TEXT NOT NULL DEFAULT 'image_folder'",
+            )
+            self._ensure_column(
+                conn,
+                "comics",
+                "duration_ms",
+                "ALTER TABLE comics ADD COLUMN duration_ms INTEGER NOT NULL DEFAULT 0",
+            )
+            self._ensure_column(
+                conn,
+                "comics",
+                "media_width",
+                "ALTER TABLE comics ADD COLUMN media_width INTEGER NOT NULL DEFAULT 0",
+            )
+            self._ensure_column(
+                conn,
+                "comics",
+                "media_height",
+                "ALTER TABLE comics ADD COLUMN media_height INTEGER NOT NULL DEFAULT 0",
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_comics_media_kind ON comics(media_kind)"
+            )
+            # Legacy rows predate media_kind: CBZ rows carry a .cbz path, folders keep the default.
+            conn.execute(
+                """
+                UPDATE comics
+                SET media_kind = 'cbz'
+                WHERE media_kind = 'image_folder'
+                  AND lower(path) LIKE '%.cbz'
+                """
+            )
             self._ensure_column(
                 conn,
                 "library_roots",
@@ -924,6 +970,13 @@ class LibraryRepository:
 
     def set_auto_generate_comic_thumbnails_after_scan(self, enabled: bool) -> None:
         self.set_setting("auto_generate_comic_thumbnails_after_scan", bool(enabled))
+
+    def get_comic_video_scan_enabled(self) -> bool:
+        """Experimental: treat video files inside comic roots as standalone comic rows."""
+        return bool(self.get_setting("comic_video_scan_enabled", False))
+
+    def set_comic_video_scan_enabled(self, enabled: bool) -> None:
+        self.set_setting("comic_video_scan_enabled", bool(enabled))
 
     def get_comic_thumbnail_workers_raw(self) -> str:
         raw = self.get_setting("comic_thumbnail_workers", "auto")
@@ -1376,6 +1429,13 @@ class LibraryRepository:
     def set_comic_sort_order_fav(self, value: str) -> None:
         self.set_setting("comic_sort_order_fav", self._normalize_comic_sort_order(value))
 
+    def get_comic_video_sort_order(self) -> str:
+        """Experimental video segment order; filenames read better than folder dates."""
+        return self._normalize_comic_sort_order(self.get_setting("comic_video_sort_order", "folder_name_asc"))
+
+    def set_comic_video_sort_order(self, value: str) -> None:
+        self.set_setting("comic_video_sort_order", self._normalize_comic_sort_order(value))
+
     def list_roots(self) -> list[str]:
         with self._connection() as conn:
             rows = conn.execute("SELECT path FROM library_roots ORDER BY lower(path)").fetchall()
@@ -1633,7 +1693,11 @@ class LibraryRepository:
         title: str,
         incoming_path: str,
     ) -> dict[str, Any] | None:
-        """Same comic_root + same title (case-insensitive), different path."""
+        """Same comic_root + same title (case-insensitive), different path.
+
+        Video rows never take part: their titles are disambiguated with the parent folder
+        name so a `01.mp4` in two chapters stays addressable (experimental video scan).
+        """
         normalized_root = self.normalize_path(comic_root)
         normalized_incoming = self.normalize_path(incoming_path)
         title_text = str(title or "").strip()
@@ -1646,11 +1710,12 @@ class LibraryRepository:
                 FROM comics
                 WHERE comic_root = ?
                   AND lower(title) = lower(?)
+                  AND media_kind != ?
                   AND is_missing = 0
                   AND path != ?
                 LIMIT 1
                 """,
-                (normalized_root, title_text, normalized_incoming),
+                (normalized_root, title_text, COMIC_MEDIA_KIND_VIDEO, normalized_incoming),
             ).fetchone()
         return dict(row) if row else None
 
@@ -1997,12 +2062,20 @@ class LibraryRepository:
                 (COLLECTION_KIND_TEXT_NOVEL, COLLECTION_KIND_TEXT_NOVEL),
             ).fetchone()
             comics = conn.execute(
-                "SELECT COUNT(*) AS comics FROM comics WHERE is_missing = 0"
+                """
+                SELECT
+                    COALESCE(SUM(CASE WHEN media_kind != ? THEN 1 ELSE 0 END), 0) AS comics,
+                    COALESCE(SUM(CASE WHEN media_kind = ? THEN 1 ELSE 0 END), 0) AS videos
+                FROM comics
+                WHERE is_missing = 0
+                """,
+                (COMIC_MEDIA_KIND_VIDEO, COMIC_MEDIA_KIND_VIDEO),
             ).fetchone()
         return {
             "books": int(row["books"] or 0),
             "novels": int(row["novels"] or 0),
             "comics": int(comics["comics"] or 0),
+            "videos": int(comics["videos"] or 0),
         }
 
     def list_books(
@@ -2199,14 +2272,16 @@ class LibraryRepository:
         with self._connection() as conn:
             rows = conn.execute(
                 """
-                SELECT id, resource_id, title, path, cover_image_path, thumbnail_path
-                     , cover_fingerprint
+                SELECT id, resource_id, title, path, media_kind, cover_image_path, thumbnail_path
+                     , cover_fingerprint, folder_size_mtime, duration_ms, media_width, media_height
                 FROM comics
                 WHERE is_missing = 0
                 ORDER BY lower(title)
                 """
             ).fetchall()
         records = [dict(row) for row in rows]
+        for record in records:
+            record["media_kind"] = normalize_comic_media_kind(record.get("media_kind"))
         if not roots:
             return records
         return [record for record in records if self._path_in_roots(str(record.get("path") or ""), roots)]
@@ -2316,6 +2391,46 @@ class LibraryRepository:
                 (thumbnail_path, cover_fingerprint, now_utc_iso(), int(comic_id)),
             )
 
+    def update_comic_video_metadata(
+        self,
+        comic_id: int,
+        *,
+        duration_ms: int | None = None,
+        media_width: int | None = None,
+        media_height: int | None = None,
+        thumbnail_path: str | None = None,
+        cover_fingerprint: str | None = None,
+        touch_thumbnail: bool = False,
+    ) -> None:
+        """Store first-frame/duration facts for a video row.
+
+        Only the fields that are supplied are written, so a failed frame extraction can
+        still record the duration it managed to read.
+        """
+        assignments = ["updated_at = ?"]
+        params: list[Any] = [now_utc_iso()]
+        if duration_ms is not None:
+            assignments.append("duration_ms = ?")
+            params.append(max(0, int(duration_ms)))
+        if media_width is not None:
+            assignments.append("media_width = ?")
+            params.append(max(0, int(media_width)))
+        if media_height is not None:
+            assignments.append("media_height = ?")
+            params.append(max(0, int(media_height)))
+        if touch_thumbnail:
+            assignments.append("thumbnail_path = ?")
+            params.append(thumbnail_path)
+        if cover_fingerprint is not None:
+            assignments.append("cover_fingerprint = ?")
+            params.append(cover_fingerprint)
+        params.append(int(comic_id))
+        with self._connection() as conn:
+            conn.execute(
+                f"UPDATE comics SET {', '.join(assignments)} WHERE id = ?",  # noqa: S608
+                tuple(params),
+            )
+
     def get_book_int_id(self, resource_id: str) -> int | None:
         """Return the integer primary key for a given resource_id (UUID hex)."""
         with self._connection() as conn:
@@ -2328,20 +2443,26 @@ class LibraryRepository:
     def upsert_comic(self, payload: dict[str, Any]) -> bool:
         path = payload["path"]
         timestamp = now_utc_iso()
+        media_kind = normalize_comic_media_kind(payload.get("media_kind"))
+        duration_ms = max(0, int(payload.get("duration_ms") or 0))
+        media_width = max(0, int(payload.get("media_width") or 0))
+        media_height = max(0, int(payload.get("media_height") or 0))
         with self._connection() as conn:
             existing = conn.execute("SELECT id FROM comics WHERE path = ?", (path,)).fetchone()
             if existing:
                 conn.execute(
                     """
                     UPDATE comics
-                    SET title = ?, comic_root = ?, cover_image_path = ?, thumbnail_path = ?,
+                    SET title = ?, comic_root = ?, media_kind = ?, cover_image_path = ?, thumbnail_path = ?,
                         cover_fingerprint = ?, folder_size_mtime = ?, folder_mtime = ?, folder_modified_at = ?, image_count = ?,
+                        duration_ms = ?, media_width = ?, media_height = ?,
                         info_text = ?, is_missing = 0, missing_reason = NULL, updated_at = ?
                     WHERE id = ?
                     """,
                     (
                         payload["title"],
                         payload.get("comic_root"),
+                        media_kind,
                         payload.get("cover_image_path"),
                         payload.get("thumbnail_path"),
                         payload.get("cover_fingerprint"),
@@ -2349,6 +2470,9 @@ class LibraryRepository:
                         int(payload.get("folder_mtime") or 0),
                         int(payload.get("folder_modified_at") or 0),
                         int(payload.get("image_count") or 0),
+                        duration_ms,
+                        media_width,
+                        media_height,
                         payload.get("info_text"),
                         timestamp,
                         existing["id"],
@@ -2360,16 +2484,19 @@ class LibraryRepository:
             conn.execute(
                 """
                 INSERT INTO comics(
-                    resource_id, title, path, comic_root, cover_image_path, thumbnail_path, cover_fingerprint,
-                    folder_size_mtime, folder_mtime, folder_modified_at, image_count, info_text, is_missing, missing_reason, created_at, updated_at
+                    resource_id, title, path, comic_root, media_kind, cover_image_path, thumbnail_path, cover_fingerprint,
+                    folder_size_mtime, folder_mtime, folder_modified_at, image_count,
+                    duration_ms, media_width, media_height,
+                    info_text, is_missing, missing_reason, created_at, updated_at
                 )
-                VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?)
+                VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?)
                 """,
                 (
                     resource_id,
                     payload["title"],
                     path,
                     payload.get("comic_root"),
+                    media_kind,
                     payload.get("cover_image_path"),
                     payload.get("thumbnail_path"),
                     payload.get("cover_fingerprint"),
@@ -2377,6 +2504,9 @@ class LibraryRepository:
                     int(payload.get("folder_mtime") or 0),
                     int(payload.get("folder_modified_at") or 0),
                     int(payload.get("image_count") or 0),
+                    duration_ms,
+                    media_width,
+                    media_height,
                     payload.get("info_text"),
                     timestamp,
                     timestamp,
@@ -2402,13 +2532,14 @@ class LibraryRepository:
             rows = conn.execute(query).fetchall()
         return [self._comic_record(row) for row in rows]
 
-    _COMIC_ROW_COLUMNS = """resource_id, title, tags_json, path, comic_root, cover_image_path, thumbnail_path,
+    _COMIC_ROW_COLUMNS = """resource_id, title, tags_json, path, comic_root, media_kind, cover_image_path, thumbnail_path,
                    cover_fingerprint, folder_size_mtime, folder_mtime, folder_modified_at,
-                   image_count, info_text, is_missing, missing_reason"""
+                   image_count, duration_ms, media_width, media_height, info_text, is_missing, missing_reason"""
 
     @staticmethod
     def _comic_record(row: sqlite3.Row) -> dict[str, Any]:
         record = dict(row)
+        record["media_kind"] = normalize_comic_media_kind(record.get("media_kind"))
         try:
             tags = json.loads(record.get("tags_json") or "[]")
         except (TypeError, json.JSONDecodeError):
