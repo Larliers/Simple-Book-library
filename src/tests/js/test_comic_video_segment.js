@@ -321,12 +321,22 @@ renderPageTools("comic", comicPayload);
 const selects = byClass(document.getElementById("pageHeadTools"), "sort-select");
 assert.strictEqual(selects.length, 1);
 const select = selects[0];
+const optionValues = select.children.filter((o) => o.tagName === "OPTION").map((o) => o.value);
+assert.ok(optionValues.includes("duration_asc"), "video segment offers shortest-first");
+assert.ok(optionValues.includes("duration_desc"), "video segment offers longest-first");
+assert.strictEqual(optionValues[0], "duration_asc", "duration leads the video sort list");
 assert.strictEqual(select.children.find((o) => o.selected).value, "folder_name_asc",
-  "video segment defaults to filename order");
+  "video segment still defaults to filename order");
 select.value = "folder_name_desc";
 select.dispatch("change");
 assert.deepStrictEqual(videoSortRequests, ["folder_name_desc"]);
 assert.deepStrictEqual(sortRequests, [], "video sorting does not touch the manga order");
+
+select.value = "duration_desc";
+select.dispatch("change");
+assert.strictEqual(videoSortRequests.at(-1), "duration_desc",
+  "duration order goes through the video sort endpoint");
+assert.deepStrictEqual(sortRequests, [], "duration sorting never hits the manga endpoint");
 
 /* Switch off: no segment control, and the manga page keeps its old single sort path. */
 State.settings = { comicVideoScanEnabled: false, gridColumns: 0, cardSpacing: 18 };
@@ -339,7 +349,8 @@ const plainSelect = byClass(document.getElementById("pageHeadTools"), "sort-sele
 plainSelect.value = "folder_mtime_asc";
 plainSelect.dispatch("change");
 assert.deepStrictEqual(sortRequests, [["comic", "folder_mtime_asc"]]);
-assert.deepStrictEqual(videoSortRequests, ["folder_name_desc"], "video sort untouched");
+assert.deepStrictEqual(videoSortRequests, ["folder_name_desc", "duration_desc"],
+  "manga sorting leaves the video order alone");
 
 /* Collection details never show the segment (videos share the 3:4 grid there). */
 State.settings = { comicVideoScanEnabled: true, gridColumns: 0, cardSpacing: 18 };
@@ -361,6 +372,40 @@ const detailText = walk(document.getElementById("detailContent"), () => true)
   .join(" | ");
 assert.ok(detailText.includes("12:34"), "detail shows the duration");
 assert.ok(detailText.includes("1920 × 1080"), "detail shows the resolution");
+
+/* ---------- collection grid: video cards carry a VIDEO badge ---------- */
+State.settings = { comicVideoScanEnabled: true, gridColumns: 0, cardSpacing: 18 };
+State.currentPage = "comic_collections";
+State.comicSegment = { comic: "comic" };
+const mixedItems = [
+  { id: "c1", title: "第01话", type: "comic_folder", mediaKind: "image_folder", cover: null, imageCount: 48 },
+  { id: "v1", title: "开场", type: "comic_video", mediaKind: "video", cover: null, durationMs: 754000 },
+];
+State.pages.comic_collections = {
+  mode: "comic", collectionId: 7, collectionName: "2026 冬季",
+  viewMode: "waterfall", pageSize: 48, sort: "added_desc",
+  items: mixedItems, videoItems: [], videoCount: 1, comicCount: 1,
+};
+State.renderGen = 2;
+State.comicPageNum = { comic: 1, comic_collections: 1 };
+const collectionArea = document.getElementById("contentArea");
+clear(collectionArea);
+renderGrid(collectionArea, mixedItems, "comic_collections", true, 2);
+const collectionCards = byClass(collectionArea, "book-card");
+assert.strictEqual(collectionCards.length, 2, "mixed grid renders both rows");
+const comicCard = collectionCards.find((c) => (c.getAttribute && c.attributes["aria-label"]) === "第01话")
+  || collectionCards[0];
+const videoCard = collectionCards.find((c) => c !== comicCard);
+assert.strictEqual(byClass(comicCard, "format-badge").length, 0,
+  "plain manga folders stay unlabelled inside a collection");
+const videoBadges = byClass(videoCard, "format-badge");
+assert.strictEqual(videoBadges.length, 1, "video rows get exactly one badge");
+assert.strictEqual(videoBadges[0].textContent, "VIDEO",
+  "the badge reads VIDEO, not the internal comic_video type");
+
+/* The same badge must not leak the raw type name if the label is derived directly. */
+assert.strictEqual(formatBadgeLabel({ type: "comic_video", mediaKind: "video" }), "VIDEO");
+assert.strictEqual(formatBadgeLabel({ type: "comic_folder", mediaKind: "image_folder" }), "");
 
 /* ---------- sidebar catalogue count ---------- */
 State.strings = {

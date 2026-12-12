@@ -216,8 +216,21 @@ class ComicVideoScanTests(unittest.TestCase):
         self.assertEqual(self.repo.get_comic_video_sort_order(), "folder_name_asc")
         self.repo.set_comic_video_sort_order("folder_mtime_desc")
         self.assertEqual(self.repo.get_comic_video_sort_order(), "folder_mtime_desc")
+        # Unknown keys fall back to the video default, not to the manga default.
         self.repo.set_comic_video_sort_order("bogus")
-        self.assertEqual(self.repo.get_comic_video_sort_order(), "folder_mtime_desc")
+        self.assertEqual(self.repo.get_comic_video_sort_order(), "folder_name_asc")
+
+    def test_video_sort_order_accepts_duration(self) -> None:
+        for order in ("duration_asc", "duration_desc"):
+            self.repo.set_comic_video_sort_order(order)
+            self.assertEqual(self.repo.get_comic_video_sort_order(), order)
+
+    def test_manga_sort_order_rejects_duration(self) -> None:
+        """Duration keys belong to the video segment only; manga has no runtime."""
+        self.repo.set_comic_sort_order_main("duration_asc")
+        self.assertEqual(self.repo.get_comic_sort_order_main(), "folder_mtime_desc")
+        self.repo.set_comic_sort_order_fav("duration_desc")
+        self.assertEqual(self.repo.get_comic_sort_order_fav(), "folder_mtime_desc")
 
     def test_video_row_survives_repository_reopen(self) -> None:
         _make_video(self.root / "clip.mp4")

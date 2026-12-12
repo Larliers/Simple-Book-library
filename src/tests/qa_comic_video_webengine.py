@@ -39,7 +39,7 @@ from PIL import Image
 from bookhub.i18n import language_manager
 from bookhub.library.preview_paths import ensure_preview_structure
 from bookhub.library.repository import LibraryRepository
-from bookhub.ui.web_bridge import UiBridge
+from bookhub.ui.web_bridge import PAGE_COMIC_COLLECTIONS, UiBridge
 from bookhub.ui.web_scheme import AppSchemeHandler, register_app_scheme
 
 
@@ -121,6 +121,26 @@ def build_library(root: Path) -> LibraryRepository:
         "media_kind": "video",
         "folder_mtime": 1_700_000_200,
         "folder_modified_at": 1_700_000_200,
+    })
+
+    # A third video with a short runtime, so duration sorting has two known values to
+    # order (开场 = 12:34, 片段 = 1:32) plus the pending row with no runtime at all.
+    short = video_dir / "片段.mp4"
+    short.write_bytes(b"\x00" * 48)
+    short_thumb = repo.preview_dir / "comic" / "compressed" / "short.webp"
+    Image.new("RGB", (480, 270), color=(150, 90, 40)).save(short_thumb, format="WEBP")
+    repo.upsert_comic({
+        "resource_id": "video-short",
+        "path": str(short),
+        "title": "片段",
+        "comic_root": str(root / "comics"),
+        "media_kind": "video",
+        "thumbnail_path": short_thumb.resolve().as_uri(),
+        "duration_ms": 92_000,
+        "media_width": 1280,
+        "media_height": 720,
+        "folder_mtime": 1_700_000_150,
+        "folder_modified_at": 1_700_000_150,
     })
     return repo
 
@@ -208,10 +228,10 @@ def check_segment_on(
     })()""")
     wait_for(app, view, "State.comicSegment.comic === 'video' && !State.renderTimer")
     # The virtual grid fills itself inside requestAnimationFrame; wait for the first paint.
-    wait_for(app, view, "document.querySelectorAll('.video-card').length === 2")
+    wait_for(app, view, "document.querySelectorAll('.video-card').length === 3")
 
     cards = evaluate(view, "document.querySelectorAll('.video-card').length")
-    assert cards == 2, f"video segment must show both videos (got {cards})"
+    assert cards == 3, f"video segment must show every video (got {cards})"
     ratio = evaluate(view, """(() => {
         const frame = document.querySelector('.video-frame');
         if (!frame) return null;
@@ -219,8 +239,13 @@ def check_segment_on(
         return box.height > 0 ? Number((box.width / box.height).toFixed(2)) : null;
     })()""")
     assert ratio is not None and abs(ratio - 16 / 9) < 0.12, f"video frame must stay 16:9 (got {ratio})"
-    duration = evaluate(view, "document.querySelector('.video-duration')?.textContent || ''")
-    assert duration == "12:34", f"duration badge should format mm:ss (got {duration!r})"
+    duration_raw = evaluate(
+        view,
+        "JSON.stringify(Array.from(document.querySelectorAll('.video-duration'), (d) => d.textContent))",
+    )
+    durations = json.loads(duration_raw) if duration_raw else []
+    assert "12:34" in durations, f"duration badge should format mm:ss (got {durations!r})"
+    assert "1:32" in durations, f"short video keeps its own runtime (got {durations!r})"
     placeholder = evaluate(view, "document.querySelectorAll('.video-frame.placeholder').length")
     assert placeholder >= 1, "a video without a stored frame keeps the pending placeholder"
 
@@ -240,16 +265,50 @@ def check_segment_on(
     })()""")
     wait_for(app, view, "!State.renderTimer")
     # Re-sorting re-mounts the grid, so wait for the cards to come back.
-    wait_for(app, view, "document.querySelectorAll('.video-card').length === 2")
+    wait_for(app, view, "document.querySelectorAll('.video-card').length === 3")
     raw_titles = evaluate(
         view,
         "JSON.stringify(Array.from(document.querySelectorAll('.video-title'), (n) => n.textContent))",
     )
     videos = json.loads(raw_titles) if raw_titles else []
-    assert isinstance(videos, list) and len(videos) == 2, f"video cards survive the re-sort ({videos})"
+    assert isinstance(videos, list) and len(videos) == 3, f"video cards survive the re-sort ({videos})"
     # Descending filename order must be reflected in the DOM.
     assert videos == sorted(videos, reverse=True), f"video segment sorted by name desc, got {videos}"
-    print(f"{skin}@{width}: segments, 16:9 cards, duration badge, placeholder and sorting OK")
+
+    # Duration ordering: 12:34 (开场) must lead when descending, 1:32 (片段) next,
+    # and the row without a runtime (预告) stays last.
+    evaluate(view, """(() => {
+        const select = document.querySelector('.page-head-tools .sort-select');
+        select.value = 'duration_desc';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+    })()""")
+    wait_for(app, view, "!State.renderTimer")
+    wait_for(app, view, "document.querySelectorAll('.video-card').length === 3")
+    raw_durations = evaluate(
+        view,
+        "JSON.stringify(Array.from(document.querySelectorAll('.video-title'), (n) => n.textContent))",
+    )
+    by_duration = json.loads(raw_durations) if raw_durations else []
+    assert by_duration[:2] == ["开场", "片段"], f"duration desc must be longest first (got {by_duration})"
+    assert by_duration[-1] == "预告", f"a video without a runtime must sink to the end (got {by_duration})"
+
+    evaluate(view, """(() => {
+        const select = document.querySelector('.page-head-tools .sort-select');
+        select.value = 'duration_asc';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+    })()""")
+    wait_for(app, view, "!State.renderTimer")
+    wait_for(app, view, "document.querySelectorAll('.video-card').length === 3")
+    raw_asc = evaluate(
+        view,
+        "JSON.stringify(Array.from(document.querySelectorAll('.video-title'), (n) => n.textContent))",
+    )
+    ascending = json.loads(raw_asc) if raw_asc else []
+    assert ascending[:2] == ["片段", "开场"], f"duration asc must be shortest first (got {ascending})"
+    assert ascending[-1] == "预告", f"unknown runtime stays last when ascending (got {ascending})"
+    print(f"{skin}@{width}: segments, 16:9 cards, duration badge, placeholder, name and duration sorting OK")
 
 
 def check_settings_page(app: QApplication, view: QWebEngineView, bridge: UiBridge, shots: Path | None) -> None:
@@ -302,6 +361,53 @@ def check_settings_page(app: QApplication, view: QWebEngineView, bridge: UiBridg
     wait_for(app, view, "State.settings.comicVideoScanEnabled === true")
 
 
+def check_collection_badges(
+    app: QApplication,
+    view: QWebEngineView,
+    bridge: UiBridge,
+    shots: Path | None,
+    skin: str,
+) -> None:
+    """Comic collections mix videos into the 3:4 grid; only video cards get a badge."""
+    set_video_extension(bridge, True)
+    wait_for(app, view, "State.settings.comicVideoScanEnabled === true")
+    collection_id = bridge.createCollection(PAGE_COMIC_COLLECTIONS, "混合合集")
+    assert collection_id > 0, "collection creation must succeed"
+    bridge.setCollectionMembership("comic-vol01", collection_id, True)
+    bridge.setCollectionMembership("video-with-frame", collection_id, True)
+    bridge.push_resources(pages=[PAGE_COMIC_COLLECTIONS])
+
+    evaluate(view, "selectPage('comic_collections'); true")
+    wait_for(app, view, "State.currentPage === 'comic_collections'")
+    evaluate(view, f"openCollectionWithHistory('comic_collections', {collection_id}, false); true")
+    wait_for(app, view, "!State.renderTimer")
+    wait_for(app, view, "document.querySelectorAll('.book-card').length === 2")
+
+    raw = evaluate(view, """JSON.stringify((() => {
+        const cards = Array.from(document.querySelectorAll('.book-card'));
+        return cards.map((card) => ({
+            label: card.getAttribute('aria-label') || '',
+            badge: (card.querySelector('.format-badge') || {}).textContent || '',
+        }));
+    })())""")
+    rows = json.loads(raw) if raw else []
+    assert len(rows) == 2, f"{skin}: collection grid must show both members (got {rows})"
+    video_rows = [row for row in rows if row["badge"]]
+    assert len(video_rows) == 1, f"{skin}: exactly one card carries a badge (got {rows})"
+    assert video_rows[0]["badge"] == "VIDEO", f"{skin}: badge must read VIDEO (got {video_rows[0]['badge']!r})"
+    comic_rows = [row for row in rows if not row["badge"]]
+    assert len(comic_rows) == 1, f"{skin}: plain manga folders stay unlabelled (got {rows})"
+
+    # The collection switch is not offered there; videos share the mixed grid.
+    segments = evaluate(view, "document.querySelectorAll('.page-head-tools .segmented').length")
+    assert segments == 0, f"{skin}: collection detail keeps the mixed grid without a segment switch"
+
+    if shots is not None:
+        shots.mkdir(parents=True, exist_ok=True)
+        view.grab().save(str(shots / f"collection-badges-{skin}.png"))
+    print(f"{skin}: collection grid labels videos with a VIDEO badge")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--shots", default="", help="directory for screenshots")
@@ -329,6 +435,13 @@ def main() -> None:
         wait_for(app, view, 'State.uiSkin === "glass" && !State.uiSkinPending')
         view.resize(1100, 760)
         check_settings_page(app, view, bridge, shots)
+
+        evaluate(view, 'applyUiSkin("vaporwave"); true')
+        wait_for(app, view, 'State.uiSkin === "vaporwave" && !State.uiSkinPending')
+        check_collection_badges(app, view, bridge, shots, "vaporwave")
+        evaluate(view, 'applyUiSkin("glass"); true')
+        wait_for(app, view, 'State.uiSkin === "glass" && !State.uiSkinPending')
+        check_collection_badges(app, view, bridge, shots, "glass")
 
         view.close()
     print("COMIC_VIDEO_WEBENGINE_QA_OK")

@@ -1117,12 +1117,23 @@ function renderPageTools(page, data) {
     wrap.appendChild(elem("span", "small-note", t("comic.sort.label", "Sort")));
     const sel = elem("select", "sort-select");
     const activeSort = videoSegment ? (data.videoSort || "folder_name_asc") : (data.sort || "folder_mtime_desc");
-    [
-      ["folder_mtime_desc", "comic.sort.folder_mtime_desc", "Folder Date: Newest First"],
-      ["folder_mtime_asc", "comic.sort.folder_mtime_asc", "Folder Date: Oldest First"],
-      ["folder_name_asc", "comic.sort.folder_name_asc", "Folder Name: A-Z"],
-      ["folder_name_desc", "comic.sort.folder_name_desc", "Folder Name: Z-A"],
-    ].forEach(([value, key, fb]) => {
+    // The video segment leads with duration: runtimes differ, so length is the natural order.
+    const sortOptions = videoSegment
+      ? [
+        ["duration_asc", "comic.sort.duration_asc", "Duration: Shortest First"],
+        ["duration_desc", "comic.sort.duration_desc", "Duration: Longest First"],
+        ["folder_name_asc", "comic.sort.folder_name_asc", "Folder Name: A-Z"],
+        ["folder_name_desc", "comic.sort.folder_name_desc", "Folder Name: Z-A"],
+        ["folder_mtime_desc", "comic.sort.folder_mtime_desc", "Folder Date: Newest First"],
+        ["folder_mtime_asc", "comic.sort.folder_mtime_asc", "Folder Date: Oldest First"],
+      ]
+      : [
+        ["folder_mtime_desc", "comic.sort.folder_mtime_desc", "Folder Date: Newest First"],
+        ["folder_mtime_asc", "comic.sort.folder_mtime_asc", "Folder Date: Oldest First"],
+        ["folder_name_asc", "comic.sort.folder_name_asc", "Folder Name: A-Z"],
+        ["folder_name_desc", "comic.sort.folder_name_desc", "Folder Name: Z-A"],
+      ];
+    sortOptions.forEach(([value, key, fb]) => {
       const opt = elem("option", null, t(key, fb));
       opt.value = value;
       if (activeSort === value) opt.selected = true;
@@ -1754,7 +1765,13 @@ function renderGrid(area, items, page, isCollectionDetail, gen) {
     card.setAttribute("tabindex", "0");
     card.setAttribute("aria-label", item.title || "");
     applyResourceSelectionState(card, ref);
-    card.appendChild(buildCoverSlot(item, "cover", showFormatBadge));
+    // Comic pages never show format badges, but a video row mixed into a comic
+    // collection must still announce itself; pass the label straight through so the
+    // comic_folder type never leaks as "COMIC_FOLDER".
+    const badge = isVideoResource(item)
+      ? t("comic.video.badge", "VIDEO")
+      : (showFormatBadge ? true : "");
+    card.appendChild(buildCoverSlot(item, "cover", badge));
     card.addEventListener("click", (event) => handleResourceSelection(ref, event));
     card.addEventListener("keydown", (event) => handleResourceSelectionKeydown(ref, event));
     card.addEventListener("dblclick", () => State.bridge.openResource(page, item.id));
@@ -2120,7 +2137,22 @@ const FORMAT_BADGE_LABELS = {
   ".docx": "DOCX",
 };
 
+function isVideoResource(item) {
+  return String((item && item.mediaKind) || "") === "video";
+}
+
 function formatBadgeLabel(item) {
+  // Videos carry a synthetic type ("comic_video"); label them plainly instead of
+  // leaking that internal name into the badge.
+  if (isVideoResource(item)) return t("comic.video.badge", "VIDEO");
+  // TECH-DEBT (bugissue 低-6): the bridge overloads `item.type` with two meanings —
+  // file format for books ("epub") and resource class for comics ("comic_folder" /
+  // "comic_video"). This fallback only ever made sense for the former, so comic rows
+  // would render "COMIC_FOLDER" through `type.toUpperCase()` the moment a comic page
+  // enables format badges. Comics never show badges, so bail out here. When the
+  // backend split lands, let `mediaKind` be the only class discriminator, drop
+  // `comic_folder`/`comic_video` from `type`, and this guard can go away.
+  if (String((item && item.mediaKind) || "")) return "";
   const ext = String(item.extension || "").trim().toLowerCase();
   if (ext && FORMAT_BADGE_LABELS[ext]) return FORMAT_BADGE_LABELS[ext];
   const type = String(item.type || "").trim();
@@ -2128,12 +2160,16 @@ function formatBadgeLabel(item) {
   return "";
 }
 
-function buildCoverSlot(item, cls, showFormatBadge) {
-  if (!showFormatBadge) return buildCover(item, cls);
+// `showOrLabel` accepts a boolean (derive the label from the item) or a ready-made
+// label string, which callers use for cases the item type alone cannot express.
+function buildCoverSlot(item, cls, showOrLabel) {
+  const label = typeof showOrLabel === "string"
+    ? showOrLabel
+    : (showOrLabel ? formatBadgeLabel(item) : "");
+  if (!label) return buildCover(item, cls);
   const wrap = elem("div", "cover-wrap");
   wrap.appendChild(buildCover(item, cls));
-  const label = formatBadgeLabel(item);
-  if (label) wrap.appendChild(elem("span", "format-badge", label));
+  wrap.appendChild(elem("span", "format-badge", label));
   return wrap;
 }
 

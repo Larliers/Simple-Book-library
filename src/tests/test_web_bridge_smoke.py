@@ -291,6 +291,72 @@ class WebBridgeSmokeTests(unittest.TestCase):
             bridge.openResource(PAGE_COMIC, "video-clip")
         self.assertEqual(opened, [str(video_path)])
 
+    def test_comic_video_segment_sorts_by_duration(self) -> None:
+        """Duration order applies only to the video segment, with unknown runtimes last."""
+        bridge = self._make_bridge()
+        root = Path(tempfile.mkdtemp(prefix="bookhub_video_dur_"))
+        samples = [
+            ("video-short", "短", 60_000),
+            ("video-long", "长", 900_000),
+            ("video-mid", "中", 300_000),
+            ("video-unknown", "未知", 0),
+        ]
+        for resource_id, title, duration in samples:
+            path = root / f"{resource_id}.mp4"
+            path.write_bytes(b"\x00" * 16)
+            bridge._repo.upsert_comic({
+                "resource_id": resource_id,
+                "path": str(path),
+                "title": title,
+                "comic_root": str(root),
+                "media_kind": "video",
+                "duration_ms": duration,
+            })
+        bridge._repo.upsert_comic({
+            "resource_id": "video-missing-duration",
+            "path": str(root / "no-duration.mp4"),
+            "title": "无时长",
+            "comic_root": str(root),
+            "media_kind": "video",
+        })
+        bridge.reload_data()
+
+        bridge._repo.set_comic_video_sort_order("duration_asc")
+        ascending = [item["id"] for item in bridge._page_resources(PAGE_COMIC)["videoItems"]]
+        self.assertEqual(
+            ascending[:3],
+            ["video-short", "video-mid", "video-long"],
+            "ascending order goes shortest to longest",
+        )
+        self.assertEqual(
+            set(ascending[3:]),
+            {"video-unknown", "video-missing-duration"},
+            "rows without a runtime sink to the end",
+        )
+
+        bridge._repo.set_comic_video_sort_order("duration_desc")
+        payload = bridge._page_resources(PAGE_COMIC)
+        self.assertEqual(payload["videoSort"], "duration_desc")
+        descending = [item["id"] for item in payload["videoItems"]]
+        self.assertEqual(
+            descending[:3],
+            ["video-long", "video-mid", "video-short"],
+            "descending order goes longest to shortest",
+        )
+        self.assertEqual(
+            set(descending[3:]),
+            {"video-unknown", "video-missing-duration"},
+            "unknown runtimes stay last even when descending",
+        )
+
+        # Manga ordering is untouched by the video segment key.
+        self.assertEqual(payload["sort"], "folder_mtime_desc")
+
+    def test_comic_video_sort_order_rejects_unknown_values(self) -> None:
+        bridge = self._make_bridge()
+        bridge._repo.set_comic_video_sort_order("nonsense")
+        self.assertEqual(bridge._comic_video_sort_order(), "folder_name_asc")
+
     def test_text_novel_main_page_exposes_saved_series(self) -> None:
         bridge = self._make_bridge()
         bridge._repo.upsert_book({

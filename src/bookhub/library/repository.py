@@ -87,6 +87,19 @@ BOOK_FIELD_SORT_ORDERS = frozenset(
     }
 )
 TEXT_NOVEL_FIELD_SORT_ORDERS = BOOK_FIELD_SORT_ORDERS | {"series_asc", "series_desc"}
+# Experimental video segment keeps its own whitelist so manga sorting never accepts
+# duration keys (manga folders have no runtime to compare).
+COMIC_VIDEO_SORT_ORDERS = frozenset(
+    {
+        "folder_mtime_asc",
+        "folder_mtime_desc",
+        "folder_name_asc",
+        "folder_name_desc",
+        "duration_asc",
+        "duration_desc",
+    }
+)
+DEFAULT_COMIC_VIDEO_SORT_ORDER = "folder_name_asc"
 COLLECTION_KINDS = frozenset(
     {COLLECTION_KIND_BOOK, COLLECTION_KIND_TEXT_NOVEL, COLLECTION_KIND_COMIC}
 )
@@ -1429,12 +1442,20 @@ class LibraryRepository:
     def set_comic_sort_order_fav(self, value: str) -> None:
         self.set_setting("comic_sort_order_fav", self._normalize_comic_sort_order(value))
 
+    @staticmethod
+    def _normalize_comic_video_sort_order(value: str | None) -> str:
+        """Video segment keys, including duration; unknown values fall back to name A-Z."""
+        normalized = str(value or "").strip().lower()
+        return normalized if normalized in COMIC_VIDEO_SORT_ORDERS else DEFAULT_COMIC_VIDEO_SORT_ORDER
+
     def get_comic_video_sort_order(self) -> str:
         """Experimental video segment order; filenames read better than folder dates."""
-        return self._normalize_comic_sort_order(self.get_setting("comic_video_sort_order", "folder_name_asc"))
+        return self._normalize_comic_video_sort_order(
+            self.get_setting("comic_video_sort_order", DEFAULT_COMIC_VIDEO_SORT_ORDER)
+        )
 
     def set_comic_video_sort_order(self, value: str) -> None:
-        self.set_setting("comic_video_sort_order", self._normalize_comic_sort_order(value))
+        self.set_setting("comic_video_sort_order", self._normalize_comic_video_sort_order(value))
 
     def list_roots(self) -> list[str]:
         with self._connection() as conn:

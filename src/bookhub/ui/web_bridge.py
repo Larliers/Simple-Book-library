@@ -29,6 +29,8 @@ from bookhub.library.repository import (
     COLLECTION_KIND_BOOK,
     COLLECTION_KIND_COMIC,
     COLLECTION_KIND_TEXT_NOVEL,
+    COMIC_VIDEO_SORT_ORDERS,
+    DEFAULT_COMIC_VIDEO_SORT_ORDER,
     normalize_collection_kind,
     now_utc_iso,
 )
@@ -73,6 +75,20 @@ RESOURCE_PAGE_FAMILIES = (
 
 
 BOOK_TABLE_PAGES = RESOURCE_PAGE_FAMILIES[0] + RESOURCE_PAGE_FAMILIES[1]
+
+
+def _video_duration_key(item: Any, *, descending: bool) -> tuple[int, int, str]:
+    """Sort key for the video segment's duration orders.
+
+    Videos without a runtime yet (the first-frame job has not finished) always sink to
+    the end regardless of direction, so an empty-duration row never leads the grid.
+    """
+    try:
+        duration = int(getattr(item, "duration_ms", 0) or 0)
+    except (TypeError, ValueError):
+        duration = 0
+    missing = 0 if duration > 0 else 1
+    return (missing, -duration if descending else duration, str(getattr(item, "title", "") or "").lower())
 
 
 def _family_pages(page: str) -> tuple[str, ...] | None:
@@ -211,6 +227,8 @@ def _web_strings() -> dict[str, str]:
         ("comic.sort.folder_mtime_asc", "Folder Date: Oldest First"),
         ("comic.sort.folder_name_asc", "Folder Name: A-Z"),
         ("comic.sort.folder_name_desc", "Folder Name: Z-A"),
+        ("comic.sort.duration_asc", "Duration: Shortest First"),
+        ("comic.sort.duration_desc", "Duration: Longest First"),
         ("comic.sort.label", "Sort"),
         ("text_novel.sort.label", "Sort"),
         ("text_novel.sort.file_mtime_desc", "File Date: Newest First"),
@@ -290,6 +308,7 @@ def _web_strings() -> dict[str, str]:
         ("comic.segment.comic_count", "Comics {count}"),
         ("comic.segment.video_count", "Videos {count}"),
         ("comic.video.meta", "Video · {duration}"),
+        ("comic.video.badge", "VIDEO"),
         ("comic.video.duration", "Duration"),
         ("comic.video.resolution", "Resolution"),
         ("comic.video.play", "Play"),
@@ -745,13 +764,12 @@ class UiBridge(QObject):
         """Video segment order; falls back when the repository predates the setting."""
         getter = getattr(self._repo, "get_comic_video_sort_order", None)
         if not callable(getter):
-            return "folder_name_asc"
+            return DEFAULT_COMIC_VIDEO_SORT_ORDER
         try:
             value = str(getter() or "").strip().lower()
         except Exception:  # noqa: BLE001
-            return "folder_name_asc"
-        allowed = {"folder_mtime_asc", "folder_mtime_desc", "folder_name_asc", "folder_name_desc"}
-        return value if value in allowed else "folder_name_asc"
+            return DEFAULT_COMIC_VIDEO_SORT_ORDER
+        return value if value in COMIC_VIDEO_SORT_ORDERS else DEFAULT_COMIC_VIDEO_SORT_ORDER
 
     def _search_vm_for_context(self, context: str) -> tuple[LibraryViewModel, str]:
         if context == PAGE_TEXT:
@@ -766,6 +784,10 @@ class UiBridge(QObject):
     def _sort_video_items(items: list[Any], order: str) -> list[Any]:
         """Video segment ordering; mirrors ``repository._comic_order_clause``."""
         normalized = str(order or "").strip().lower()
+        if normalized == "duration_asc":
+            return sorted(items, key=lambda i: _video_duration_key(i, descending=False))
+        if normalized == "duration_desc":
+            return sorted(items, key=lambda i: _video_duration_key(i, descending=True))
         if normalized == "folder_mtime_asc":
             return sorted(items, key=lambda i: (int(getattr(i, "media_mtime", 0) or 0), str(i.title or "").lower()))
         if normalized == "folder_mtime_desc":
@@ -848,6 +870,9 @@ class UiBridge(QObject):
             "author": "",
             "tags": self._row_tags(row),
             "path": row.get("path") or "",
+            # TECH-DEBT (bugissue 低-6): `type` doubles as file format (books) and
+            # resource class (comics). Keep `mediaKind` authoritative; the frontend
+            # guards against this synthetic value leaking into a format badge.
             "type": "comic_folder" if media_kind != COMIC_MEDIA_KIND_VIDEO else "comic_video",
             "mediaKind": media_kind,
             **self._comic_cover_urls(row.get("thumbnail_path"), row.get("cover_image_path")),
@@ -874,6 +899,8 @@ class UiBridge(QObject):
             "author": "",
             "tags": list(item.tags or []),
             "path": item.path or "",
+            # TECH-DEBT (bugissue 低-6): see the row-based payload above; `mediaKind`
+            # is authoritative and `type` must not be read as a file format here.
             "type": "comic_folder" if media_kind != COMIC_MEDIA_KIND_VIDEO else "comic_video",
             "mediaKind": media_kind,
             **self._comic_cover_urls(item.thumbnail_path, item.cover_image_path),

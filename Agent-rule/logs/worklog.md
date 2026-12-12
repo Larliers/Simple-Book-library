@@ -994,3 +994,23 @@
 ### 风险
 - QtMultimedia 的 FFmpeg 插件不含全部编码，失败仅降级占位卡。
 - 视频与漫画共表，排序/冲突/计数/缩略图四处已按 `media_kind` 分流，后续新增漫画查询需沿用该过滤。
+
+### 2026-12-12 实验性拓展优化 · 视频时长排序 + 合集网格 VIDEO 角标
+
+### 任务
+用户反馈视频时长差异大、四档排序不够用；且漫画合集里视频标注只在侧边栏，陈列区网格无标注。确认决策：角标统一「VIDEO」字样；时长排序只在漫画页「视频」分段生效。
+
+### 实现内容
+- `repository.py`：新增 `COMIC_VIDEO_SORT_ORDERS`（四档 + `duration_asc`/`duration_desc`）与 `_normalize_comic_video_sort_order`，视频排序不再复用漫画归一化；修掉非法值回退到 `folder_mtime_desc` 的旧缺陷（应为 `folder_name_asc`）。
+- `web_bridge.py`：`_comic_video_sort_order()` 改用共享白名单；`_sort_video_items()` 增时长分支，模块级 `_video_duration_key()` 让无 `duration_ms` 的行无论升降序都垫底。
+- `app.js`：视频分段专属排序选项（时长两档置首、默认文件名 A-Z）；新增 `isVideoResource()`，`formatBadgeLabel` 优先返回 `VIDEO` 并让带 `mediaKind` 的漫画行提前返回空，避免 `COMIC_VIDEO`/`COMIC_FOLDER` 泄漏；`buildCoverSlot` 支持直接传标签；`renderGrid` 在漫画/合集页给视频卡补角标。
+- 文案：`comic.sort.duration_asc`/`duration_desc`/`comic.video.badge` 双语键补齐。两套皮肤 `.format-badge` 已有合适配色，未改 CSS。
+
+### 验证结果
+- 全量 pytest **407 passed / 74 subtests passed**（新增 4 项：时长档持久化、漫画拒绝时长档、Bridge 时长升降序与垫底、未知排序值回退）。
+- Node 行为测试 9 组全通过；`test_comic_video_segment.js` 新增时长档位与合集角标断言。
+- WebEngine QA `COMIC_VIDEO_WEBENGINE_QA_OK`：双皮肤 × 1100/740/600px 的 16:9、时长角标、占位卡、无横向溢出、文件名排序、时长升降序（无时长垫底）、合集仅视频卡带 `VIDEO` 角标。
+
+### 风险
+- 未完成首帧的视频在时长排序下固定末尾，属刻意行为。
+- `formatBadgeLabel` 的 `mediaKind` 分支仅影响漫画类资源，书籍/小说行为不变。

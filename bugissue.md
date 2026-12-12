@@ -1,6 +1,6 @@
 # 本地遗留 Issue 主清单
 
-更新时间：2026-11-15
+更新时间：2026-12-12
 
 修复基线：`main`（阶段 A 已提交；阶段 B、阶段 D 改动未提交，由用户手动 commit/push）。
 
@@ -70,6 +70,23 @@
 - 根因：虚拟化优化把“几何未变”等同为“DOM 数据未变”。
 - 修复方向：加入可见 slice 的稳定签名/版本，或数据变化时显式清空 `lastKey`。
 - 验收条件：同几何数据替换后可见 DOM 更新；滚动性能无明显回退。
+
+#### [ ] 低-6：`item.type` 一字段两义（文件格式 vs 资源类别），格式角标会渲染出内部枚举名
+
+- 状态：`部分存在`（当前已被前端守卫挡住，属休眠地雷）
+- 来源：2026-12-12 视频时长排序 + 合集网格 VIDEO 角标开发中查出。
+- 影响：`formatBadgeLabel()` 的兜底分支 `type.toUpperCase()` 本为书籍格式设计（`epub` → `EPUB`），但漫画行把 `type` 复用为资源类别。一旦某个漫画页面开启格式角标，全部漫画卡会显示内部枚举名 `COMIC_FOLDER`（视频为 `COMIC_VIDEO`）。当前漫画页 `showFormatBadge` 恒为 false，故用户不可见；该开关历史上同时是「合集视频无标注」的原因，说明这条守卫与业务需求直接冲突，改动时极易触发。
+- 当前代码路径：
+  - 产生端：`src/bookhub/ui/web_bridge.py` 的 `_comic_payload()` 与 `_comic_item_payload()`，`"type": "comic_folder" if media_kind != COMIC_MEDIA_KIND_VIDEO else "comic_video"`（两处均已就地加 `TECH-DEBT (bugissue 低-6)` 注释）。
+  - 消费端：`src/bookhub/ui/web/js/app.js` 的 `formatBadgeLabel()`，视频优先返回 `VIDEO`，其余带 `mediaKind` 的行提前返回空串（已就地加 `TECH-DEBT` 注释）。
+  - 门控：`app.js` 的 `renderGrid()` 中 `showFormatBadge = page === "library" || (isCollectionDetail && page !== "comic" && page !== "comic_collections")`，以及 `renderGrid()` 内对视频行显式传入 `VIDEO` 标签字符串。
+- 复现条件（若移除前端守卫）：在漫画页或漫画合集详情调用 `buildCoverSlot(item, "cover", true)`，传入 `{type: "comic_folder", mediaKind: "image_folder"}`，即可得到角标文本 `COMIC_FOLDER`。
+- 期望/实际：期望 `type` 只表达文件格式（书籍的 `epub`/`pdf`，漫画无格式概念），资源类别由 `mediaKind` 唯一表达；实际同一字段承载两套语义。
+- 自动测试证据：`src/tests/js/test_comic_video_segment.js` 已固化两条断言 —— `formatBadgeLabel({type: "comic_video", mediaKind: "video"}) === "VIDEO"`、`formatBadgeLabel({type: "comic_folder", mediaKind: "image_folder"}) === ""`；合集中「仅视频卡带 `VIDEO`、漫画卡无角标」亦由该文件与 `qa_comic_video_webengine.py` 覆盖。此断言即为防止守卫被无声移除的回归网。
+- 根因：漫画资源沿用书籍 payload 形状，缺少独立的格式字段，早期为省一次迁移把类别塞进 `type`。
+- 最小修复（已落地）：消费端按 `mediaKind` 分流并提前收口，不触碰 payload 形状，零迁移风险。
+- 大修方向（后端）：让 `type` 回归「文件格式」语义，漫画行改为 `type: ""`（或省略），类别只由 `mediaKind` 表达；同步把 `isComicCollectionDetail()`、`tagSourcePage()`、`comicPages` 判定等仍在读 `type` 的地方切到 `mediaKind`，再删除前端 `mediaKind` 守卫与本条备注。
+- 验收条件：全量 pytest 与 Node 行为测试通过；漫画主页/合集/标签页/随机推荐的角标仍为「书籍显示 PDF/EPUB 等、漫画不显示、视频显示 VIDEO」；`grep` 确认 `app.js` 内不再有 `type.toUpperCase()` 作为类别兜底。
 
 ### 2026-11-15 性能审查新增（按阶段 A～E 分组）
 
